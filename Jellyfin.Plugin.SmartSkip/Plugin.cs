@@ -55,7 +55,7 @@ public sealed class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     internal string BuildScriptTag()
     {
         var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "12.4.0.1";
-        var stamp = GetClientConfigStamp();
+        var stamp = Uri.EscapeDataString(GetClientConfigStamp());
         return $"<script plugin=\"{Name}\" version=\"{version}\" src=\"../SmartSkip/client.js?v={version}-{stamp}\" defer></script>";
     }
 

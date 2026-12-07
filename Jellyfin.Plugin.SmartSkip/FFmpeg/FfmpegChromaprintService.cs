@@ -36,8 +36,8 @@ public sealed class FfmpegChromaprintService
         {
             var ffmpeg = _mediaEncoder.EncoderPath;
             var args = FormattableString.Invariant(
-                $"-hide_banner -nostdin -threads 2 -loglevel error -ss {startSeconds.ToString(CultureInfo.InvariantCulture)} -i \"{mediaPath}\" -t {durationSeconds.ToString(CultureInfo.InvariantCulture)} -ac 2 -f chromaprint -fp_format raw -");
-            return await RunChromaprintAsync(ffmpeg, args, cancellationToken).ConfigureAwait(false);
+                $"-hide_banner -nostdin -threads 2 -loglevel error -ss {startSeconds.ToString(CultureInfo.InvariantCulture)} -i \"{mediaPath}\" -t {durationSeconds.ToString(CultureInfo.InvariantCulture)} -vn -sn -dn -ac 2 -f chromaprint -fp_format raw -");
+            return await RunChromaprintWithRetryAsync(ffmpeg, args, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -79,31 +79,69 @@ public sealed class FfmpegChromaprintService
         }
     }
 
-    private async Task<uint[]> RunChromaprintAsync(string ffmpeg, string arguments, CancellationToken cancellationToken)
+    private async Task<uint[]> RunChromaprintWithRetryAsync(string ffmpeg, string arguments, CancellationToken cancellationToken)
     {
-        var bytes = await RunCaptureStdoutWithStderrDrainAsync(ffmpeg, arguments, TimeSpan.FromMinutes(15), cancellationToken).ConfigureAwait(false);
-        if (bytes.Length == 0 || bytes.Length % 4 != 0)
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            throw new InvalidOperationException("chromaprint output was malformed");
+            if (attempt > 0)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+            }
+
+            try
+            {
+                var (exitCode, bytes, stderr) = await RunChromaprintOnceAsync(ffmpeg, arguments, cancellationToken).ConfigureAwait(false);
+                if (exitCode == 0 && bytes.Length > 0 && bytes.Length % 4 == 0)
+                {
+                    var result = new uint[bytes.Length / 4];
+                    Buffer.BlockCopy(bytes, 0, result, 0, bytes.Length);
+                    return result;
+                }
+
+                LogChromaprintFailure(exitCode, stderr, attempt);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "chromaprint attempt {Attempt} failed", attempt + 1);
+            }
         }
 
-        var result = new uint[bytes.Length / 4];
-        Buffer.BlockCopy(bytes, 0, result, 0, bytes.Length);
-        return result;
+        throw new InvalidOperationException("chromaprint output was malformed");
     }
 
-    private async Task<byte[]> RunCaptureStdoutWithStderrDrainAsync(
+    private void LogChromaprintFailure(int exitCode, string stderr, int attempt)
+    {
+        var tail = TailLines(stderr, 8);
+        _logger.LogWarning(
+            "chromaprint attempt {Attempt} failed (exit {ExitCode}). Last stderr: {Stderr}",
+            attempt + 1,
+            exitCode,
+            tail);
+    }
+
+    private static string TailLines(string text, int maxLines)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return "(empty)";
+        }
+
+        var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return string.Join(" | ", lines.TakeLast(maxLines));
+    }
+
+    private async Task<(int ExitCode, byte[] Stdout, string Stderr)> RunChromaprintOnceAsync(
         string ffmpeg,
         string arguments,
-        TimeSpan timeout,
         CancellationToken cancellationToken)
     {
         using var process = CreateProcess(ffmpeg, arguments, redirectStdout: true);
         using var stdout = new MemoryStream();
         var readStdout = process.StandardOutput.BaseStream.CopyToAsync(stdout, cancellationToken);
         var readStderr = process.StandardError.ReadToEndAsync(cancellationToken);
-        await WaitProcessAsync(process, Task.WhenAll(readStdout, readStderr), timeout, cancellationToken).ConfigureAwait(false);
-        return stdout.ToArray();
+        await WaitProcessAsync(process, Task.WhenAll(readStdout, readStderr), TimeSpan.FromMinutes(15), cancellationToken).ConfigureAwait(false);
+        var stderr = await readStderr.ConfigureAwait(false);
+        return (process.ExitCode, stdout.ToArray(), stderr);
     }
 
     private async Task<string> RunCaptureStderrAsync(string ffmpeg, string arguments, TimeSpan timeout, CancellationToken cancellationToken)
@@ -164,11 +202,6 @@ public sealed class FfmpegChromaprintService
             }
 
             throw;
-        }
-
-        if (process.ExitCode != 0)
-        {
-            _logger.LogWarning("ffmpeg exited with code {Code}", process.ExitCode);
         }
     }
 }

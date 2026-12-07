@@ -24,6 +24,7 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
     {
         services.AddSingleton<SmartSkipPaths>();
         services.AddSingleton<SegmentJsonStore>();
+        services.AddSingleton<AnalysisQueueStore>();
         services.AddSingleton<FingerprintCache>();
         services.AddSingleton<FfmpegConcurrencyGate>();
         services.AddSingleton<FfmpegChromaprintService>();

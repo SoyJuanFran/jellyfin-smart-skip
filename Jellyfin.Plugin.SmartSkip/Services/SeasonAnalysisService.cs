@@ -19,7 +19,6 @@ public sealed class SeasonAnalysisService
 {
     private const double IntroAnalysisPercent = 25.0;
     private const double IntroAnalysisMaxSeconds = 600.0;
-    private const double CreditsWindowSeconds = 300.0;
     private const double MinimumEpisodeRuntimeSeconds = 300.0;
 
     private readonly ILibraryManager _libraryManager;
@@ -48,8 +47,13 @@ public sealed class SeasonAnalysisService
         _logger = logger;
     }
 
-    public async Task AnalyzeSeasonAsync(Season season, bool force, CancellationToken cancellationToken)
+    public async Task AnalyzeSeasonAsync(
+        Season season,
+        bool force,
+        CancellationToken cancellationToken,
+        IProgress<double>? progress = null)
     {
+        var creditsWindowSeconds = CreditsAnalysisConstants.DefaultCreditsWindowSeconds;
         var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
         var episodes = _libraryManager.GetItemList(new InternalItemsQuery
         {
@@ -65,6 +69,7 @@ public sealed class SeasonAnalysisService
 
         _blackFrameCredits.ResetSeasonState();
 
+        var stats = new SeasonDetectionStats();
         var introFps = new Dictionary<Guid, uint[]>();
         var creditsFps = new Dictionary<Guid, uint[]>();
         var seasonHasNewOrChangedMedia = false;
@@ -108,10 +113,10 @@ public sealed class SeasonAnalysisService
 
                 if (config.DetectCredits)
                 {
-                    var creditsStart = CreditsFingerprintTiming.CreditsWindowStart(runtime, CreditsWindowSeconds);
+                    var creditsStart = CreditsFingerprintTiming.CreditsWindowStart(runtime, creditsWindowSeconds);
                     var creditsLen = runtime - creditsStart;
                     creditsFps[episode.Id] = await GetOrExtractFingerprintAsync(
-                        episode.Id, path, "credits", creditsStart, creditsLen, cancellationToken).ConfigureAwait(false);
+                        episode.Id, path, CreditsAnalysisConstants.CreditsFingerprintRegion, creditsStart, creditsLen, cancellationToken).ConfigureAwait(false);
                 }
             }
             catch (Exception ex)
@@ -150,7 +155,7 @@ public sealed class SeasonAnalysisService
 
                     if (TryGetRuntimeSeconds(epA, out var durA))
                     {
-                        var windowA = CreditsFingerprintTiming.CreditsWindowStart(durA, CreditsWindowSeconds);
+                        var windowA = CreditsFingerprintTiming.CreditsWindowStart(durA, creditsWindowSeconds);
                         var abs = CreditsFingerprintTiming.ToAbsoluteCreditsRange(windowA, lhs, durA);
                         if (abs.Valid)
                         {
@@ -160,7 +165,7 @@ public sealed class SeasonAnalysisService
 
                     if (TryGetRuntimeSeconds(epB, out var durB))
                     {
-                        var windowB = CreditsFingerprintTiming.CreditsWindowStart(durB, CreditsWindowSeconds);
+                        var windowB = CreditsFingerprintTiming.CreditsWindowStart(durB, creditsWindowSeconds);
                         var abs = CreditsFingerprintTiming.ToAbsoluteCreditsRange(windowB, rhs, durB);
                         if (abs.Valid)
                         {
@@ -171,14 +176,25 @@ public sealed class SeasonAnalysisService
             }
         }
 
-        foreach (var episode in episodes)
+        var eligibleEpisodes = episodes.Where(episode =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
             if (!LibraryFilterService.ItemInSelectedLibraries(_libraryManager, episode, config.SelectedLibraries))
             {
-                continue;
+                return false;
             }
 
+            if (!TryGetMediaFile(episode, out _, out _))
+            {
+                return false;
+            }
+
+            return TryGetRuntimeSeconds(episode, out _);
+        }).ToList();
+
+        var processed = 0;
+        foreach (var episode in eligibleEpisodes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!TryGetMediaFile(episode, out var path, out var fileInfo))
             {
                 continue;
@@ -192,6 +208,8 @@ public sealed class SeasonAnalysisService
             var fileUnchanged = !force && _store.IsUnchanged(episode.Id, path, fileInfo.Length, fileInfo.LastWriteTimeUtc.Ticks);
             if (fileUnchanged && !seasonHasNewOrChangedMedia)
             {
+                processed++;
+                ReportSeasonProgress(progress, processed, eligibleEpisodes.Count);
                 continue;
             }
 
@@ -209,12 +227,15 @@ public sealed class SeasonAnalysisService
                 ? new Dictionary<Guid, TimeRangeSeconds> { [episode.Id] = creditsByEpisode }
                 : new Dictionary<Guid, TimeRangeSeconds>();
 
-            var segments = await BuildSegmentsAsync(episode, config, introMap, creditsMap, runtime, path, cancellationToken)
+            var segments = await BuildSegmentsAsync(
+                    episode, config, introMap, creditsMap, runtime, path, creditsWindowSeconds, stats, cancellationToken)
                 .ConfigureAwait(false);
 
             var previous = _store.Load(episode.Id);
             if (fileUnchanged && previous is not null && SegmentsEquivalent(previous.Segments, segments))
             {
+                processed++;
+                ReportSeasonProgress(progress, processed, eligibleEpisodes.Count);
                 continue;
             }
 
@@ -229,10 +250,24 @@ public sealed class SeasonAnalysisService
             };
             _store.Save(record);
             await _publisher.PublishItemAsync(episode, cancellationToken).ConfigureAwait(false);
+            processed++;
+            ReportSeasonProgress(progress, processed, eligibleEpisodes.Count);
         }
+
+        _logger.LogInformation(
+            "Season {Season}: intros via chromaprint {IntroChromaprint}, credits via chromaprint {CreditsChromaprint}, credits via black frames {CreditsBlackFrame}, episodes without credits {NoCredits}",
+            season.Name,
+            stats.IntroChromaprint,
+            stats.CreditsChromaprint,
+            stats.CreditsBlackFrame,
+            stats.NoCredits);
     }
 
-    public async Task AnalyzeMovieAsync(Movie movie, bool force, CancellationToken cancellationToken)
+    public async Task AnalyzeMovieAsync(
+        Movie movie,
+        bool force,
+        CancellationToken cancellationToken,
+        IProgress<double>? progress = null)
     {
         var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
         if (!config.DetectCreditsInMovies)
@@ -262,7 +297,8 @@ public sealed class SeasonAnalysisService
         }
 
         _blackFrameCredits.ResetSeasonState();
-        var creditsWindowStart = CreditsFingerprintTiming.CreditsWindowStart(runtime, CreditsWindowSeconds);
+        var creditsWindowSeconds = CreditsAnalysisConstants.DefaultCreditsWindowSeconds;
+        var creditsWindowStart = CreditsFingerprintTiming.CreditsWindowStart(runtime, creditsWindowSeconds);
         var options = new FingerprintComparisonOptions();
         var credit = await _blackFrameCredits.DetectCreditsAsync(
             path,
@@ -288,6 +324,7 @@ public sealed class SeasonAnalysisService
             Segments = segments,
         });
         await _publisher.PublishItemAsync(movie, cancellationToken).ConfigureAwait(false);
+        progress?.Report(100);
     }
 
     private async Task<List<StoredSegment>> BuildSegmentsAsync(
@@ -297,6 +334,8 @@ public sealed class SeasonAnalysisService
         Dictionary<Guid, TimeRangeSeconds> credits,
         double runtime,
         string path,
+        double creditsWindowSeconds,
+        SeasonDetectionStats stats,
         CancellationToken cancellationToken)
     {
         var segments = new List<StoredSegment>();
@@ -308,18 +347,20 @@ public sealed class SeasonAnalysisService
             if (merged.Valid)
             {
                 segments.Add(new StoredSegment { Type = "Intro", StartSeconds = merged.Start, EndSeconds = merged.End });
+                stats.IntroChromaprint++;
             }
         }
 
         if (config.DetectCredits && credits.TryGetValue(episode.Id, out var cred) && cred.Valid)
         {
             segments.Add(new StoredSegment { Type = "Outro", StartSeconds = cred.Start, EndSeconds = cred.End });
+            stats.CreditsChromaprint++;
         }
         else if (config.DetectCredits)
         {
             try
             {
-                var creditsWindowStart = CreditsFingerprintTiming.CreditsWindowStart(runtime, CreditsWindowSeconds);
+                var creditsWindowStart = CreditsFingerprintTiming.CreditsWindowStart(runtime, creditsWindowSeconds);
                 var credit = await _blackFrameCredits.DetectCreditsAsync(
                     path,
                     runtime,
@@ -330,15 +371,31 @@ public sealed class SeasonAnalysisService
                 if (credit is { Valid: true } range)
                 {
                     segments.Add(new StoredSegment { Type = "Outro", StartSeconds = range.Start, EndSeconds = range.End });
+                    stats.CreditsBlackFrame++;
+                }
+                else
+                {
+                    stats.NoCredits++;
                 }
             }
             catch (Exception ex)
             {
                 _logger.LogDebug(ex, "Black-frame credits fallback failed for {Episode}", episode.Name);
+                stats.NoCredits++;
             }
         }
 
         return segments;
+    }
+
+    private static void ReportSeasonProgress(IProgress<double>? progress, int done, int total)
+    {
+        if (progress is null || total == 0)
+        {
+            return;
+        }
+
+        progress.Report((double)done / total * 100);
     }
 
     private static void AddCandidate(Dictionary<Guid, List<TimeRangeSeconds>> map, Guid episodeId, TimeRangeSeconds range)
@@ -385,7 +442,7 @@ public sealed class SeasonAnalysisService
             introFps[episodeId] = intro;
         }
 
-        if (config.DetectCredits && _fingerprints.TryLoad(episodeId, "credits") is uint[] cred)
+        if (config.DetectCredits && _fingerprints.TryLoad(episodeId, CreditsAnalysisConstants.CreditsFingerprintRegion) is uint[] cred)
         {
             creditsFps[episodeId] = cred;
         }

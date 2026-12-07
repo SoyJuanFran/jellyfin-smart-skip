@@ -6,6 +6,14 @@ namespace Jellyfin.Plugin.SmartSkip.Tests;
 public sealed class ClientScriptTests
 {
     [Fact]
+    public void Client_config_stamp_is_url_safe_in_query_string()
+    {
+        var stamp = Uri.EscapeDataString("S|true|true|false|false");
+        Assert.DoesNotContain("|", stamp, StringComparison.Ordinal);
+        Assert.Contains("%7C", stamp, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Client_script_uses_window_capture_and_not_getCurrentItemId()
     {
         var script = Plugin.ReadEmbeddedWebResource("client.js");

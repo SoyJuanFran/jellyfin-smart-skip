@@ -18,6 +18,7 @@ public static class ChromaprintFingerprintComparer
     private const double StartSnapSeconds = 5;
     private const double BridgeMinimumRunDuration = 8.0;
     private const double BridgeMaximumGapShare = 0.5;
+    private const double CreditsClusterToleranceSeconds = 3.0;
 
     public static (TimeRangeSeconds Lhs, TimeRangeSeconds Rhs) Compare(
         uint[] lhsPoints,
@@ -26,13 +27,14 @@ public static class ChromaprintFingerprintComparer
         FingerprintComparisonOptions? options = null)
     {
         options ??= new FingerprintComparisonOptions();
-        var (lhsRanges, rhsRanges) = SearchInvertedIndex(lhsPoints, rhsPoints, options);
+        var fingerprintLength = Math.Min(lhsPoints.Length, rhsPoints.Length);
+        var (lhsRanges, rhsRanges) = SearchInvertedIndex(lhsPoints, rhsPoints, mode, options, fingerprintLength);
         if (lhsRanges.Count == 0)
         {
             return (new TimeRangeSeconds(), new TimeRangeSeconds());
         }
 
-        return SelectSharedRegion(lhsRanges, rhsRanges, mode, options, Math.Min(lhsPoints.Length, rhsPoints.Length));
+        return SelectSharedRegion(lhsRanges, rhsRanges, mode, options, fingerprintLength);
     }
 
     public static TimeRangeSeconds MergeIntroCandidates(IEnumerable<TimeRangeSeconds> ranges, FingerprintComparisonOptions options) =>
@@ -83,30 +85,67 @@ public static class ChromaprintFingerprintComparer
 
     public static TimeRangeSeconds SelectCreditsRange(IEnumerable<TimeRangeSeconds> ranges, double episodeDuration, FingerprintComparisonOptions options)
     {
-        var valid = ranges.Where(r => r.Valid && r.Duration >= options.MinimumCreditsDuration).ToList();
+        var valid = ranges
+            .Where(r => r.Valid
+                && r.Duration >= options.MinimumCreditsDuration
+                && r.Duration <= options.MaximumCreditsDuration
+                && r.Start < episodeDuration)
+            .ToList();
         if (valid.Count == 0)
         {
             return new TimeRangeSeconds();
         }
 
-        var start = valid.Min(r => r.Start);
-        if (start < 0)
+        var groups = new List<List<TimeRangeSeconds>>();
+        foreach (var candidate in valid)
         {
-            start = 0;
+            var group = groups.FirstOrDefault(g =>
+                Math.Abs(g[0].Start - candidate.Start) <= CreditsClusterToleranceSeconds);
+            if (group is null)
+            {
+                groups.Add([candidate]);
+            }
+            else
+            {
+                group.Add(candidate);
+            }
         }
 
-        if (start >= episodeDuration)
+        var bestGroup = groups
+            .OrderByDescending(g => g.Count)
+            .ThenBy(g => g.Min(r => r.Start))
+            .First();
+
+        var pick = bestGroup
+            .OrderByDescending(r => r.Duration)
+            .ThenBy(r => r.Start)
+            .First();
+
+        if (pick.Start < 0)
+        {
+            pick = new TimeRangeSeconds(0, pick.End);
+        }
+
+        var end = pick.End;
+        if (episodeDuration - end <= CreditsAnalysisConstants.PostCreditsSceneThresholdSeconds)
+        {
+            end = episodeDuration;
+        }
+
+        if (pick.Start >= episodeDuration)
         {
             return new TimeRangeSeconds();
         }
 
-        return new TimeRangeSeconds(start, episodeDuration);
+        return new TimeRangeSeconds(pick.Start, end);
     }
 
     private static (List<TimeRangeSeconds> Lhs, List<TimeRangeSeconds> Rhs) SearchInvertedIndex(
         uint[] lhsPoints,
         uint[] rhsPoints,
-        FingerprintComparisonOptions options)
+        FingerprintComparisonMode mode,
+        FingerprintComparisonOptions options,
+        int fingerprintLength)
     {
         var lhsRanges = new List<TimeRangeSeconds>();
         var rhsRanges = new List<TimeRangeSeconds>();
@@ -127,7 +166,7 @@ public static class ChromaprintFingerprintComparer
 
         foreach (var shift in indexShifts)
         {
-            var (lhsContiguous, rhsContiguous) = FindContiguous(lhsPoints, rhsPoints, shift, options);
+            var (lhsContiguous, rhsContiguous) = FindContiguous(lhsPoints, rhsPoints, shift, mode, options, fingerprintLength);
             if (lhsContiguous.Valid && rhsContiguous.Valid)
             {
                 lhsRanges.Add(lhsContiguous);
@@ -142,7 +181,9 @@ public static class ChromaprintFingerprintComparer
         uint[] lhs,
         uint[] rhs,
         int shiftAmount,
-        FingerprintComparisonOptions options)
+        FingerprintComparisonMode mode,
+        FingerprintComparisonOptions options,
+        int fingerprintLength)
     {
         var leftOffset = shiftAmount < 0 ? -shiftAmount : 0;
         var rightOffset = shiftAmount > 0 ? shiftAmount : 0;
@@ -168,26 +209,38 @@ public static class ChromaprintFingerprintComparer
         }
 
         var positionShift = rightOffset - leftOffset;
-        var maximumDuration = options.MaximumIntroDuration;
-        var minimumDuration = options.MinimumIntroDuration;
+        var maximumDuration = MaximumRegionDuration(mode, options, fingerprintLength);
+        var minimumDuration = MinimumRegionDuration(mode, options);
+        var joined = true;
+        while (joined)
+        {
+            joined = false;
+            for (var i = 0; i + 1 < runs.Count; i++)
+            {
+                var (start, end) = (runs[i].Start, runs[i + 1].End);
+                if (Bridges(runs[i], runs[i + 1])
+                    && Math.Max(
+                        SnappedDuration(start * ChromaprintConstants.SampleDuration, end * ChromaprintConstants.SampleDuration),
+                        SnappedDuration((start + positionShift) * ChromaprintConstants.SampleDuration, (end + positionShift) * ChromaprintConstants.SampleDuration)) <= maximumDuration)
+                {
+                    runs[i] = (runs[i].Start, runs[i + 1].End);
+                    runs.RemoveAt(i + 1);
+                    joined = true;
+                }
+            }
+        }
 
         var bestStart = -1;
         var bestEnd = -1;
         foreach (var (start, end) in runs)
         {
-            var duration = (end - start) * ChromaprintConstants.SampleDuration;
-            if (duration < minimumDuration || duration > maximumDuration)
-            {
-                continue;
-            }
-
             if (bestStart < 0 || end - start > bestEnd - bestStart)
             {
                 (bestStart, bestEnd) = (start, end);
             }
         }
 
-        if (bestStart < 0)
+        if (bestStart < 0 || (bestEnd - bestStart) * ChromaprintConstants.SampleDuration < minimumDuration)
         {
             return (new TimeRangeSeconds(), new TimeRangeSeconds());
         }
@@ -195,6 +248,32 @@ public static class ChromaprintFingerprintComparer
         return (
             new TimeRangeSeconds(bestStart * ChromaprintConstants.SampleDuration, bestEnd * ChromaprintConstants.SampleDuration),
             new TimeRangeSeconds((bestStart + positionShift) * ChromaprintConstants.SampleDuration, (bestEnd + positionShift) * ChromaprintConstants.SampleDuration));
+    }
+
+    private static double MaximumRegionDuration(FingerprintComparisonMode mode, FingerprintComparisonOptions options, int fingerprintLength)
+        => mode switch
+        {
+            FingerprintComparisonMode.Credits => Math.Min(
+                options.MaximumCreditsDuration,
+                (fingerprintLength * ChromaprintConstants.SampleDuration) - 1),
+            _ => options.MaximumIntroDuration,
+        };
+
+    private static double MinimumRegionDuration(FingerprintComparisonMode mode, FingerprintComparisonOptions options)
+        => mode switch
+        {
+            FingerprintComparisonMode.Credits => options.MinimumCreditsDuration,
+            _ => options.MinimumIntroDuration,
+        };
+
+    private static double SnappedDuration(double start, double end)
+        => end - (start <= StartSnapSeconds ? 0 : start);
+
+    private static bool Bridges((int Start, int End) left, (int Start, int End) right)
+    {
+        var shorter = Math.Min(left.End - left.Start, right.End - right.Start) * ChromaprintConstants.SampleDuration;
+        return shorter >= BridgeMinimumRunDuration
+            && (right.Start - left.End) * ChromaprintConstants.SampleDuration <= shorter * BridgeMaximumGapShare;
     }
 
     private static (TimeRangeSeconds Lhs, TimeRangeSeconds Rhs) SelectSharedRegion(

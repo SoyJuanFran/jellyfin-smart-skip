@@ -90,8 +90,13 @@
                     type: "GET",
                     dataType: "json"
                 }).then(function (s) {
+                    var progress = typeof s.progress === "number" ? Math.round(s.progress) + "%" : "";
+                    var run = (s.totalInRun || 0) > 0
+                        ? " — " + (s.seasonsDone || 0) + "/" + s.totalInRun
+                        : " — " + (s.queuedSeasons || 0) + " queued";
+                    var current = s.currentItem ? " — " + s.currentItem : "";
                     document.getElementById("SmartSkipStatus").textContent =
-                        (s.phase || "Idle") + " — " + (s.queuedSeasons || 0) + " queued" +
+                        (s.phase || "Idle") + (progress ? " (" + progress + ")" : "") + run + current +
                         (s.lastError ? " — last error: " + s.lastError : "");
                 }).catch(function () {
                     document.getElementById("SmartSkipStatus").textContent = "(unavailable)";

@@ -55,7 +55,13 @@ public sealed class AnalysisCoordinator
                 continue;
             }
 
-            await _seasonAnalysis.AnalyzeSeasonAsync(season, force: false, cancellationToken).ConfigureAwait(false);
+            var seasonProgress = new Progress<double>(fraction =>
+            {
+                var basePercent = total == 0 ? 0 : (double)done / total * 100;
+                var slice = total == 0 ? 100 : 100.0 / total;
+                progress.Report(basePercent + (fraction / 100.0) * slice);
+            });
+            await _seasonAnalysis.AnalyzeSeasonAsync(season, force: false, cancellationToken, seasonProgress).ConfigureAwait(false);
             done++;
             progress.Report(total == 0 ? 100 : (double)done / total * 100);
         }
