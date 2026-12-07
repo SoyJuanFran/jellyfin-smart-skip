@@ -1,0 +1,6 @@
+Smart Skip includes detection approaches studied and adapted from the Intro Skipper
+project (https://github.com/intro-skipper/intro-skipper), copyright its respective
+authors, licensed under GPL-3.0-only.
+
+Source files that adapt Intro Skipper logic retain SPDX headers crediting both the
+Intro Skipper authors and Smart Skip contributors.

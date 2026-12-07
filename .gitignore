@@ -1,0 +1,43 @@
+# Build outputs
+bin/
+obj/
+artifacts/
+
+# Visual Studio / Rider
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local env
+.env
+
+# Leftover Python / local caches (do not commit)
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+/cache/
+
+# Local working files
+.tmp-test/
+scratch/
+backups/
+reports/
+logs/
+/state/
+config.local.yaml

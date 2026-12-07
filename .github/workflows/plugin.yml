@@ -1,0 +1,36 @@
+name: Smart Skip plugin
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build
+        run: dotnet build Jellyfin.Plugin.SmartSkip.sln -c Release
+
+      - name: Test
+        run: dotnet test Jellyfin.Plugin.SmartSkip.sln -c Release --no-build
+
+      - name: Package plugin zip
+        run: |
+          out="Jellyfin.Plugin.SmartSkip/bin/Release/net10.0"
+          staging="$(mktemp -d)"
+          cp "$out/Jellyfin.Plugin.SmartSkip.dll" "$staging/"
+          cp build.yaml "$staging/meta.json"
+          (cd "$staging" && zip -r "$RUNNER_TEMP/smart-skip-plugin.zip" .)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-zip
+          path: ${{ runner.temp }}/smart-skip-plugin.zip

@@ -1,0 +1,20 @@
+[
+  {
+    "guid": "94369ba4-d89e-4b19-b90d-6e06a79775ac",
+    "name": "Smart Skip",
+    "overview": "Detect TV intros and credits, publish media segments, and skip with a configurable key.",
+    "description": "Fingerprints season audio with jellyfin-ffmpeg to find shared intros and credit roll start, optionally publishes Intro/Outro media segments, and injects a lightweight web client for manual or auto skip.",
+    "owner": "SoyJuanFran",
+    "category": "General",
+    "versions": [
+      {
+        "version": "12.4.0.1",
+        "changelog": "Initial release: intro/credits detection, media segments, configurable skip key.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/SoyJuanFran/jellyfin-smart-skip/releases/download/v12.4.0.1/smart-skip_12.4.0.1.zip",
+        "checksum": "TBD",
+        "timestamp": "2026-12-07T00:00:00Z"
+      }
+    ]
+  }
+]

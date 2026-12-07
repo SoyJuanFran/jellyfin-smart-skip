@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+    <Version>12.4.0.1</Version>
+    <AssemblyVersion>12.4.0.1</AssemblyVersion>
+    <FileVersion>12.4.0.1</FileVersion>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>

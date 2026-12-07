@@ -1,0 +1,162 @@
+<div id="SmartSkipConfigPage" lang="en" translate="no" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+    <button is="emby-backbutton" class="emby-backbutton"></button>
+    <div class="content-primary">
+        <form id="SmartSkipConfigForm">
+            <h2>Smart Skip</h2>
+
+            <div class="inputContainer">
+                <label class="inputLabel" for="SkipKeyCapture">Skip key (press a key)</label>
+                <input id="SkipKeyCapture" is="emby-input" type="text" readonly placeholder="Press a key…" />
+                <button is="emby-button" type="button" class="raised block" id="ResetSkipKey">Reset to S</button>
+            </div>
+
+            <div class="checkboxContainer">
+                <label><input id="SkipIntroWithKey" type="checkbox" is="emby-checkbox" />
+                    <span>Skip intros with the key</span></label>
+            </div>
+            <div class="checkboxContainer">
+                <label><input id="SkipCreditsWithKey" type="checkbox" is="emby-checkbox" />
+                    <span>Skip credits with the key</span></label>
+            </div>
+            <div class="checkboxContainer">
+                <label><input id="AutoSkipIntro" type="checkbox" is="emby-checkbox" />
+                    <span>Auto-skip intros</span></label>
+            </div>
+            <div class="checkboxContainer">
+                <label><input id="AutoSkipCredits" type="checkbox" is="emby-checkbox" />
+                    <span>Auto-skip credits</span></label>
+            </div>
+            <div class="checkboxContainer">
+                <label><input id="DetectIntros" type="checkbox" is="emby-checkbox" />
+                    <span>Detect intros</span></label>
+            </div>
+            <div class="checkboxContainer">
+                <label><input id="DetectCredits" type="checkbox" is="emby-checkbox" />
+                    <span>Detect credits</span></label>
+            </div>
+            <div class="checkboxContainer">
+                <label><input id="DetectCreditsInMovies" type="checkbox" is="emby-checkbox" />
+                    <span>Detect credits in movies</span></label>
+            </div>
+            <div class="checkboxContainer">
+                <label><input id="AnalyzeNewContent" type="checkbox" is="emby-checkbox" />
+                    <span>Analyze new content automatically</span></label>
+            </div>
+            <div class="checkboxContainer">
+                <label><input id="PublishMediaSegments" type="checkbox" is="emby-checkbox" />
+                    <span>Publish segments to Jellyfin</span></label>
+            </div>
+
+            <div class="inputContainer">
+                <label class="inputLabel" for="MaxParallelism">Max parallel analyses (1–4)</label>
+                <input id="MaxParallelism" is="emby-input" type="number" min="1" max="4" />
+            </div>
+
+            <div class="folderAccessListContainer">
+                <h3 class="checkboxListLabel">Libraries (empty = all)</h3>
+                <div class="checkboxList paperList" id="libraryCheckboxes"></div>
+            </div>
+
+            <p><strong>Status:</strong> <span id="SmartSkipStatus">(loading)</span></p>
+
+            <button is="emby-button" type="submit" class="raised button-submit block">
+                <span>Save</span>
+            </button>
+        </form>
+    </div>
+    <script type="text/javascript">
+        (function () {
+            var pluginId = "94369ba4-d89e-4b19-b90d-6e06a79775ac";
+
+            function loadLibraries(selected) {
+                var list = document.getElementById("libraryCheckboxes");
+                list.innerHTML = "";
+                ApiClient.getVirtualFolders().then(function (folders) {
+                    folders.filter(function (f) {
+                        return f.CollectionType === "tvshows" || f.CollectionType === "movies";
+                    }).forEach(function (f) {
+                        var label = document.createElement("label");
+                        label.innerHTML = '<input type="checkbox" is="emby-checkbox" data-name="' + f.Name + '" /> <span>' + f.Name + "</span>";
+                        var box = label.querySelector("input");
+                        box.checked = !selected.length || selected.indexOf(f.Name) >= 0;
+                        list.appendChild(label);
+                    });
+                });
+            }
+
+            function refreshStatus() {
+                ApiClient.ajax({
+                    url: ApiClient.getUrl("SmartSkip/Status"),
+                    type: "GET",
+                    dataType: "json"
+                }).then(function (s) {
+                    document.getElementById("SmartSkipStatus").textContent =
+                        (s.phase || "Idle") + " — " + (s.queuedSeasons || 0) + " queued" +
+                        (s.lastError ? " — last error: " + s.lastError : "");
+                }).catch(function () {
+                    document.getElementById("SmartSkipStatus").textContent = "(unavailable)";
+                });
+            }
+
+            document.querySelector("#SmartSkipConfigPage").addEventListener("pageshow", function () {
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (cfg) {
+                    document.getElementById("SkipKeyCapture").value = cfg.SkipKey || "S";
+                    document.getElementById("SkipIntroWithKey").checked = cfg.SkipIntroWithKey !== false;
+                    document.getElementById("SkipCreditsWithKey").checked = cfg.SkipCreditsWithKey !== false;
+                    document.getElementById("AutoSkipIntro").checked = !!cfg.AutoSkipIntro;
+                    document.getElementById("AutoSkipCredits").checked = !!cfg.AutoSkipCredits;
+                    document.getElementById("DetectIntros").checked = cfg.DetectIntros !== false;
+                    document.getElementById("DetectCredits").checked = cfg.DetectCredits !== false;
+                    document.getElementById("DetectCreditsInMovies").checked = !!cfg.DetectCreditsInMovies;
+                    document.getElementById("AnalyzeNewContent").checked = cfg.AnalyzeNewContent !== false;
+                    document.getElementById("PublishMediaSegments").checked = cfg.PublishMediaSegments !== false;
+                    document.getElementById("MaxParallelism").value = cfg.MaxParallelism || 1;
+                    loadLibraries(cfg.SelectedLibraries || []);
+                    refreshStatus();
+                }).always(function () {
+                    Dashboard.hideLoadingMsg();
+                });
+            });
+
+            document.getElementById("SkipKeyCapture").addEventListener("keydown", function (e) {
+                e.preventDefault();
+                if (e.key && e.key.length === 1) {
+                    this.value = e.key.toUpperCase();
+                }
+            });
+            document.getElementById("ResetSkipKey").addEventListener("click", function () {
+                document.getElementById("SkipKeyCapture").value = "S";
+            });
+
+            document.getElementById("SmartSkipConfigForm").addEventListener("submit", function (e) {
+                e.preventDefault();
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (cfg) {
+                    cfg.SkipKey = document.getElementById("SkipKeyCapture").value || "S";
+                    cfg.SkipIntroWithKey = document.getElementById("SkipIntroWithKey").checked;
+                    cfg.SkipCreditsWithKey = document.getElementById("SkipCreditsWithKey").checked;
+                    cfg.AutoSkipIntro = document.getElementById("AutoSkipIntro").checked;
+                    cfg.AutoSkipCredits = document.getElementById("AutoSkipCredits").checked;
+                    cfg.DetectIntros = document.getElementById("DetectIntros").checked;
+                    cfg.DetectCredits = document.getElementById("DetectCredits").checked;
+                    cfg.DetectCreditsInMovies = document.getElementById("DetectCreditsInMovies").checked;
+                    cfg.AnalyzeNewContent = document.getElementById("AnalyzeNewContent").checked;
+                    cfg.PublishMediaSegments = document.getElementById("PublishMediaSegments").checked;
+                    cfg.MaxParallelism = parseInt(document.getElementById("MaxParallelism").value, 10) || 1;
+                    var libs = [];
+                    document.querySelectorAll("#libraryCheckboxes input:checked").forEach(function (el) {
+                        libs.push(el.getAttribute("data-name"));
+                    });
+                    cfg.SelectedLibraries = libs;
+                    return ApiClient.updatePluginConfiguration(pluginId, cfg);
+                }).then(function () {
+                    Dashboard.processPluginConfigurationUpdateResult();
+                    refreshStatus();
+                }).always(function () {
+                    Dashboard.hideLoadingMsg();
+                });
+            });
+        })();
+    </script>
+</div>

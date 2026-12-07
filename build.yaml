@@ -1,0 +1,18 @@
+name: "Smart Skip"
+guid: "94369ba4-d89e-4b19-b90d-6e06a79775ac"
+version: "12.4.0.1"
+targetAbi: "12.4.0.0"
+framework: "net10.0"
+owner: "SoyJuanFran"
+overview: "Detect TV intros and credits, publish media segments, and skip with a configurable key."
+description: >-
+  Fingerprints season audio with jellyfin-ffmpeg to find shared intros and credit roll start,
+  optionally publishes Intro/Outro media segments, and injects a lightweight web client for
+  manual or auto skip. GPL-3.0-only.
+category: "General"
+license: "GPL-3.0-only"
+artifacts:
+  - "Jellyfin.Plugin.SmartSkip.dll"
+changelog: |-
+  - Intro/credits detection via chromaprint with black-frame fallback.
+  - Configurable skip key, REST API, scheduled and on-add analysis.
