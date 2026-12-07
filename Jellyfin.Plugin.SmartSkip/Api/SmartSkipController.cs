@@ -44,6 +44,7 @@ public sealed class SmartSkipController : ControllerBase
             return NotFound();
         }
 
+        Response.Headers.CacheControl = "no-cache";
         return Content(body, "application/javascript; charset=utf-8");
     }
 
@@ -85,27 +86,46 @@ public sealed class SmartSkipController : ControllerBase
     [Authorize(Policy = "RequiresElevation")]
     public IActionResult GetSeriesSegments(Guid seriesId)
     {
+        var series = _libraryManager.GetItemById(seriesId) as Series;
+        var seriesName = series?.Name;
+
         var episodes = _libraryManager.GetItemList(new InternalItemsQuery
         {
             ParentId = seriesId,
             IncludeItemTypes = [BaseItemKind.Episode],
             Recursive = true,
-        }).OfType<Episode>();
+        }).OfType<Episode>().OrderBy(e => e.ParentIndexNumber ?? 0).ThenBy(e => e.IndexNumber ?? 0);
 
         var payload = new List<object>();
         foreach (var episode in episodes)
         {
             var record = _store.Load(episode.Id);
-            if (record is null)
+            SegmentSeconds? intro = null;
+            SegmentSeconds? outro = null;
+            if (record is not null)
             {
-                continue;
+                foreach (var seg in record.Segments)
+                {
+                    if (string.Equals(seg.Type, "Intro", StringComparison.OrdinalIgnoreCase))
+                    {
+                        intro = new SegmentSeconds(seg.StartSeconds, seg.EndSeconds);
+                    }
+                    else if (string.Equals(seg.Type, "Outro", StringComparison.OrdinalIgnoreCase))
+                    {
+                        outro = new SegmentSeconds(seg.StartSeconds, seg.EndSeconds);
+                    }
+                }
             }
 
             payload.Add(new
             {
                 itemId = episode.Id,
-                name = episode.Name,
-                segments = record.Segments,
+                seriesName,
+                seasonNumber = episode.ParentIndexNumber,
+                episodeNumber = episode.IndexNumber,
+                episodeName = episode.Name,
+                intro,
+                outro,
             });
         }
 
@@ -123,4 +143,6 @@ public sealed class SmartSkipController : ControllerBase
     [HttpGet("Status")]
     [Authorize]
     public IActionResult Status() => Ok(_queue.GetStatus());
+
+    private sealed record SegmentSeconds(double Start, double End);
 }

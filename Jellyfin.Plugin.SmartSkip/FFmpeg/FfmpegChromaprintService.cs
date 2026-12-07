@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using Jellyfin.Plugin.SmartSkip.Configuration;
+using Jellyfin.Plugin.SmartSkip.Models;
 using Jellyfin.Plugin.SmartSkip.Services;
 using MediaBrowser.Controller.MediaEncoding;
 using Microsoft.Extensions.Logging;
@@ -28,13 +29,14 @@ public sealed class FfmpegChromaprintService
 
     public async Task<uint[]> FingerprintAsync(string mediaPath, double startSeconds, double durationSeconds, CancellationToken cancellationToken)
     {
-        _gate.EnsureLimit((Plugin.Instance?.Configuration ?? new PluginConfiguration()).ClampedMaxParallelism);
+        var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        _gate.EnsureLimit(config.ClampedMaxParallelism);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var ffmpeg = _mediaEncoder.EncoderPath;
             var args = FormattableString.Invariant(
-                $"-hide_banner -nostdin -threads 2 -ss {startSeconds:F3} -i \"{mediaPath}\" -t {durationSeconds:F3} -vn -sn -dn -ac 1 -f chromaprint -fp_format raw -");
+                $"-hide_banner -nostdin -threads 2 -loglevel error -ss {startSeconds.ToString(CultureInfo.InvariantCulture)} -i \"{mediaPath}\" -t {durationSeconds.ToString(CultureInfo.InvariantCulture)} -ac 2 -f chromaprint -fp_format raw -");
             return await RunChromaprintAsync(ffmpeg, args, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -43,55 +45,33 @@ public sealed class FfmpegChromaprintService
         }
     }
 
-    public async Task<double?> FindCreditsStartByBlackFramesAsync(
+    public async Task<IReadOnlyList<BlackFrame>> DetectBlackFramesAsync(
         string mediaPath,
-        double scanStartSeconds,
-        double scanEndSeconds,
+        double rangeStartSeconds,
+        double rangeEndSeconds,
+        int minimumBlackPercentage,
+        int blackFrameThreshold,
         CancellationToken cancellationToken)
     {
+        var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        _gate.EnsureLimit(config.ClampedMaxParallelism);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var ffmpeg = _mediaEncoder.EncoderPath;
-            var duration = scanEndSeconds - scanStartSeconds;
+            var duration = rangeEndSeconds - rangeStartSeconds;
             if (duration <= 0)
             {
-                return null;
+                return [];
             }
 
-            var vf = "scale=320:-2,fps=2,blackframe=amount=98:threshold=32";
+            var ffmpeg = _mediaEncoder.EncoderPath;
+            var vf = FormattableString.Invariant(
+                $"scale=320:-2,fps=2,blackframe=amount=50:threshold={blackFrameThreshold}");
             var args = FormattableString.Invariant(
-                $"-hide_banner -nostdin -threads 2 -ss {scanStartSeconds:F3} -i \"{mediaPath}\" -t {duration:F3} -an -vf {vf} -f null -");
+                $"-hide_banner -nostdin -threads 2 -loglevel info -ss {rangeStartSeconds.ToString(CultureInfo.InvariantCulture)} -i \"{mediaPath}\" -t {duration.ToString(CultureInfo.InvariantCulture)} -an -dn -sn -vf {vf} -f null -");
             var output = await RunCaptureStderrAsync(ffmpeg, args, TimeSpan.FromMinutes(10), cancellationToken).ConfigureAwait(false);
-            double? lastBlack = null;
-            foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-            {
-                var idx = line.IndexOf("pblack:", StringComparison.OrdinalIgnoreCase);
-                if (idx < 0)
-                {
-                    continue;
-                }
-
-                var rest = line[(idx + 7)..].Trim();
-                if (!double.TryParse(rest.Split(' ')[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var pblack))
-                {
-                    continue;
-                }
-
-                if (pblack < 90)
-                {
-                    continue;
-                }
-
-                var ptsIdx = line.IndexOf("pts_time:", StringComparison.OrdinalIgnoreCase);
-                if (ptsIdx >= 0
-                    && double.TryParse(line[(ptsIdx + 9)..].Split(' ')[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var pts))
-                {
-                    lastBlack = scanStartSeconds + pts;
-                }
-            }
-
-            return lastBlack;
+            var parsed = FfmpegOutputParser.ParseBlackFrames(output);
+            return [.. parsed.Where(frame => frame.Percentage >= minimumBlackPercentage)];
         }
         finally
         {
@@ -101,7 +81,7 @@ public sealed class FfmpegChromaprintService
 
     private async Task<uint[]> RunChromaprintAsync(string ffmpeg, string arguments, CancellationToken cancellationToken)
     {
-        var bytes = await RunCaptureStdoutAsync(ffmpeg, arguments, TimeSpan.FromMinutes(15), cancellationToken).ConfigureAwait(false);
+        var bytes = await RunCaptureStdoutWithStderrDrainAsync(ffmpeg, arguments, TimeSpan.FromMinutes(15), cancellationToken).ConfigureAwait(false);
         if (bytes.Length == 0 || bytes.Length % 4 != 0)
         {
             throw new InvalidOperationException("chromaprint output was malformed");
@@ -112,12 +92,17 @@ public sealed class FfmpegChromaprintService
         return result;
     }
 
-    private async Task<byte[]> RunCaptureStdoutAsync(string ffmpeg, string arguments, TimeSpan timeout, CancellationToken cancellationToken)
+    private async Task<byte[]> RunCaptureStdoutWithStderrDrainAsync(
+        string ffmpeg,
+        string arguments,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
     {
         using var process = CreateProcess(ffmpeg, arguments, redirectStdout: true);
         using var stdout = new MemoryStream();
         var readStdout = process.StandardOutput.BaseStream.CopyToAsync(stdout, cancellationToken);
-        await WaitProcessAsync(process, readStdout, timeout, cancellationToken).ConfigureAwait(false);
+        var readStderr = process.StandardError.ReadToEndAsync(cancellationToken);
+        await WaitProcessAsync(process, Task.WhenAll(readStdout, readStderr), timeout, cancellationToken).ConfigureAwait(false);
         return stdout.ToArray();
     }
 

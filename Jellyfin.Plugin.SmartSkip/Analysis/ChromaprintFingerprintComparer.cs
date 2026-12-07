@@ -35,26 +35,50 @@ public static class ChromaprintFingerprintComparer
         return SelectSharedRegion(lhsRanges, rhsRanges, mode, options, Math.Min(lhsPoints.Length, rhsPoints.Length));
     }
 
-    public static TimeRangeSeconds MergeIntroCandidates(IEnumerable<TimeRangeSeconds> ranges, FingerprintComparisonOptions options)
+    public static TimeRangeSeconds MergeIntroCandidates(IEnumerable<TimeRangeSeconds> ranges, FingerprintComparisonOptions options) =>
+        SelectIntroCandidate(ranges, options);
+
+    public static TimeRangeSeconds SelectIntroCandidate(IEnumerable<TimeRangeSeconds> ranges, FingerprintComparisonOptions options)
     {
-        var list = ranges.Where(r => r.Valid).ToList();
-        if (list.Count == 0)
+        const double clusterToleranceSeconds = 3.0;
+        var valid = ranges
+            .Where(r => r.Valid
+                && r.Duration >= options.MinimumIntroDuration
+                && r.Duration <= options.MaximumIntroDuration)
+            .ToList();
+        if (valid.Count == 0)
         {
             return new TimeRangeSeconds();
         }
 
-        var best = list.OrderByDescending(r => r.Duration).First();
-        if (best.Duration < options.MinimumIntroDuration || best.Duration > options.MaximumIntroDuration)
+        var groups = new List<List<TimeRangeSeconds>>();
+        foreach (var candidate in valid)
         {
-            return new TimeRangeSeconds();
+            var group = groups.FirstOrDefault(g =>
+                Math.Abs(g[0].Start - candidate.Start) <= clusterToleranceSeconds
+                && Math.Abs(g[0].End - candidate.End) <= clusterToleranceSeconds);
+            if (group is null)
+            {
+                groups.Add([candidate]);
+            }
+            else
+            {
+                group.Add(candidate);
+            }
         }
 
-        if (best.Start <= StartSnapSeconds)
+        var bestGroup = groups
+            .OrderByDescending(g => g.Count)
+            .ThenByDescending(g => g.Max(r => r.Duration))
+            .First();
+
+        var pick = bestGroup.OrderByDescending(r => r.Duration).First();
+        if (pick.Start <= StartSnapSeconds)
         {
-            best.Start = 0;
+            pick = new TimeRangeSeconds(0, pick.End);
         }
 
-        return best;
+        return pick;
     }
 
     public static TimeRangeSeconds SelectCreditsRange(IEnumerable<TimeRangeSeconds> ranges, double episodeDuration, FingerprintComparisonOptions options)
@@ -65,11 +89,15 @@ public static class ChromaprintFingerprintComparer
             return new TimeRangeSeconds();
         }
 
-        var best = valid.OrderByDescending(r => r.Duration).First();
-        var start = best.Start;
+        var start = valid.Min(r => r.Start);
         if (start < 0)
         {
             start = 0;
+        }
+
+        if (start >= episodeDuration)
+        {
+            return new TimeRangeSeconds();
         }
 
         return new TimeRangeSeconds(start, episodeDuration);

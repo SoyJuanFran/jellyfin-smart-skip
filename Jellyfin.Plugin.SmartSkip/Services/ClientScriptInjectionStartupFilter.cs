@@ -52,6 +52,8 @@ public sealed class ClientScriptInjectionStartupFilter : IStartupFilter
         context.Request.Headers.Remove("Accept-Encoding");
         context.Request.Headers.Remove("Range");
         context.Request.Headers.Remove("If-Range");
+        context.Request.Headers.Remove("If-None-Match");
+        context.Request.Headers.Remove("If-Modified-Since");
 
         var originalBody = context.Response.Body;
         using var buffer = new MemoryStream();

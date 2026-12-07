@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Smart Skip contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using Jellyfin.Plugin.SmartSkip.Analysis;
 using Jellyfin.Plugin.SmartSkip.FFmpeg;
 using Jellyfin.Plugin.SmartSkip.Providers;
 using Jellyfin.Plugin.SmartSkip.Services;
@@ -26,6 +27,7 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         services.AddSingleton<FingerprintCache>();
         services.AddSingleton<FfmpegConcurrencyGate>();
         services.AddSingleton<FfmpegChromaprintService>();
+        services.AddSingleton<BlackFrameCreditsAnalyzer>();
         services.AddSingleton<SegmentPublishService>();
         services.AddSingleton<SeasonAnalysisService>();
         services.AddSingleton<AnalysisCoordinator>();

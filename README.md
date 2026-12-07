@@ -1,28 +1,60 @@
 # Smart Skip
 
-Jellyfin server plugin (12.4.x) that detects TV intros and end credits from season audio
-fingerprints (chromaprint via bundled `jellyfin-ffmpeg`), optionally publishes
-`Intro`/`Outro` [media segments](https://jellyfin.org/docs/general/server/media-segments),
-and adds a configurable keyboard skip in the web client.
+Jellyfin server plugin (12.4.x) that detects TV intros and end credits (chromaprint via bundled
+`jellyfin-ffmpeg`, with black-frame credits fallback), optionally publishes `Intro`/`Outro`
+[media segments](https://jellyfin.org/docs/general/server/media-segments), and adds a configurable
+keyboard skip in the web client.
 
-## Skip key (default `S`)
+## What it does
 
-The client script is injected into `/web/index.html` at request time (same middleware
-pattern as [Jellyfin Enhanced](https://github.com/n00bjs/Jellyfin-Enhanced)): it only
-handles the key when playback is inside an intro or outro segment, using capture phase
-so other shortcuts normally still work.
+- Analyzes each season by comparing audio fingerprints across episodes to find shared intros and credits.
+- Stores results per episode and can publish them as Jellyfin media segments for apps that support skip buttons.
+- Injects a small web script so you can press a key to skip only while playback is inside a detected segment.
 
-| Key | Jellyfin web | Jellyfin Enhanced (typical) |
-|-----|--------------|-----------------------------|
-| `S` | Subtitle delay (when subtitles menu focused) | Not a global default |
+## Install
 
-Because Smart Skip ignores the key unless you are inside a segment (and skips inputs/dialogs),
-collisions are rare.
+1. Add this repository URL to **Dashboard → Plugins → Repositories** (placeholder: `https://example.com/smart-skip/manifest.json`).
+2. Install **Smart Skip** from the catalog and restart Jellyfin.
 
-## Configuration
+## Settings
 
-Dashboard → Plugins → Smart Skip. Set libraries, detection toggles, parallelism, and the skip key.
+Open **Dashboard → Plugins → Smart Skip**:
+
+- Choose libraries, detection toggles, and FFmpeg parallelism.
+- **Skip key** — click the field and press the key you want (default `S`).
+- **Skip intro / credits with key** and **auto-skip** toggles (auto-skip is off by default).
+
+## How skipping works
+
+- The key is handled only when the playhead is inside an **Intro** or **Outro** segment; otherwise the event is left alone.
+- **Intro** → seek to the end of the segment.
+- **Outro** → if the segment reaches the last ~3 seconds of the episode, go to the **next episode**; otherwise seek to the end of the credits.
+- Auto-skip uses the same rules once per segment per playback until you change the item or seek back into a segment after an auto-skip.
+
+## Keyboard conflicts
+
+[Jellyfin Enhanced](https://github.com/n00bjs/Jellyfin-Enhanced) binds **`S`** to the subtitle menu and **`O`** to its own intro/outro skip on `document` in capture phase. Smart Skip listens on **`window`** in capture phase and only calls `preventDefault` while you are inside a Smart Skip segment, so **`S` still opens the subtitle menu** outside segments. You can change the key in either plugin if you prefer.
+
+## Using alongside Intro Skipper
+
+If both plugins are installed, turn off **Publish segments to Jellyfin** in one of them (for example Intro Skipper) to avoid duplicate `Intro`/`Outro` segments in the API.
+
+## Mobile and TV apps
+
+The configurable key works in the **Jellyfin web client** only. Native apps (Findroid, Android TV, etc.) use published media segments when **Publish segments to Jellyfin** is enabled and show their own skip control when the app supports media segments.
+
+## Credits
+
+Detection logic is adapted from [Intro Skipper](https://github.com/intro-skipper/intro-skipper) (GPL-3.0-only). See `NOTICE`.
+
+## Optional JS tests
+
+If `node` is on your `PATH`:
+
+```bash
+node --test Jellyfin.Plugin.SmartSkip.Tests/js/client.helpers.test.js
+```
 
 ## License
 
-GPL-3.0-only. Detection logic is adapted from [Intro Skipper](https://github.com/intro-skipper/intro-skipper) (see `NOTICE`).
+GPL-3.0-only.

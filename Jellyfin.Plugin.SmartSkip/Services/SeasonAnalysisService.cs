@@ -20,11 +20,13 @@ public sealed class SeasonAnalysisService
     private const double IntroAnalysisPercent = 25.0;
     private const double IntroAnalysisMaxSeconds = 600.0;
     private const double CreditsWindowSeconds = 300.0;
+    private const double MinimumEpisodeRuntimeSeconds = 300.0;
 
     private readonly ILibraryManager _libraryManager;
     private readonly SegmentJsonStore _store;
     private readonly FingerprintCache _fingerprints;
     private readonly FfmpegChromaprintService _ffmpeg;
+    private readonly BlackFrameCreditsAnalyzer _blackFrameCredits;
     private readonly SegmentPublishService _publisher;
     private readonly ILogger<SeasonAnalysisService> _logger;
 
@@ -33,6 +35,7 @@ public sealed class SeasonAnalysisService
         SegmentJsonStore store,
         FingerprintCache fingerprints,
         FfmpegChromaprintService ffmpeg,
+        BlackFrameCreditsAnalyzer blackFrameCredits,
         SegmentPublishService publisher,
         ILogger<SeasonAnalysisService> logger)
     {
@@ -40,6 +43,7 @@ public sealed class SeasonAnalysisService
         _store = store;
         _fingerprints = fingerprints;
         _ffmpeg = ffmpeg;
+        _blackFrameCredits = blackFrameCredits;
         _publisher = publisher;
         _logger = logger;
     }
@@ -59,8 +63,11 @@ public sealed class SeasonAnalysisService
             return;
         }
 
+        _blackFrameCredits.ResetSeasonState();
+
         var introFps = new Dictionary<Guid, uint[]>();
         var creditsFps = new Dictionary<Guid, uint[]>();
+        var seasonHasNewOrChangedMedia = false;
 
         foreach (var episode in episodes)
         {
@@ -75,12 +82,20 @@ public sealed class SeasonAnalysisService
                 continue;
             }
 
-            var runtime = GetRuntimeSeconds(episode, fileInfo);
-            if (!force && _store.IsUnchanged(episode.Id, path, fileInfo.Length, fileInfo.LastWriteTimeUtc.Ticks))
+            if (!TryGetRuntimeSeconds(episode, out var runtime))
+            {
+                _logger.LogDebug("Skipping {Episode}: missing or short runtime", episode.Name);
+                continue;
+            }
+
+            var unchanged = !force && _store.IsUnchanged(episode.Id, path, fileInfo.Length, fileInfo.LastWriteTimeUtc.Ticks);
+            if (unchanged)
             {
                 LoadCachedFingerprints(episode.Id, config, introFps, creditsFps);
                 continue;
             }
+
+            seasonHasNewOrChangedMedia = true;
 
             try
             {
@@ -93,7 +108,7 @@ public sealed class SeasonAnalysisService
 
                 if (config.DetectCredits)
                 {
-                    var creditsStart = Math.Max(0, runtime - CreditsWindowSeconds);
+                    var creditsStart = CreditsFingerprintTiming.CreditsWindowStart(runtime, CreditsWindowSeconds);
                     var creditsLen = runtime - creditsStart;
                     creditsFps[episode.Id] = await GetOrExtractFingerprintAsync(
                         episode.Id, path, "credits", creditsStart, creditsLen, cancellationToken).ConfigureAwait(false);
@@ -106,8 +121,8 @@ public sealed class SeasonAnalysisService
         }
 
         var options = new FingerprintComparisonOptions();
-        var introByEpisode = new Dictionary<Guid, TimeRangeSeconds>();
-        var creditsByEpisode = new Dictionary<Guid, TimeRangeSeconds>();
+        var introCandidates = new Dictionary<Guid, List<TimeRangeSeconds>>();
+        var creditsCandidates = new Dictionary<Guid, List<TimeRangeSeconds>>();
 
         for (var i = 0; i < episodes.Count; i++)
         {
@@ -120,24 +135,37 @@ public sealed class SeasonAnalysisService
                     var (lhs, rhs) = ChromaprintFingerprintComparer.Compare(fpA, fpB, FingerprintComparisonMode.Introduction, options);
                     if (lhs.Valid)
                     {
-                        introByEpisode[epA.Id] = MergeBetter(introByEpisode.GetValueOrDefault(epA.Id), lhs);
-                        introByEpisode[epB.Id] = MergeBetter(introByEpisode.GetValueOrDefault(epB.Id), rhs);
+                        AddCandidate(introCandidates, epA.Id, lhs);
+                        AddCandidate(introCandidates, epB.Id, rhs);
                     }
                 }
 
                 if (creditsFps.TryGetValue(epA.Id, out var cA) && creditsFps.TryGetValue(epB.Id, out var cB))
                 {
                     var (lhs, rhs) = ChromaprintFingerprintComparer.Compare(cA, cB, FingerprintComparisonMode.Credits, options);
-                    if (lhs.Valid)
+                    if (!lhs.Valid)
                     {
-                        var durA = GetRuntimeSeconds(epA, null);
-                        var durB = GetRuntimeSeconds(epB, null);
-                        creditsByEpisode[epA.Id] = MergeBetter(
-                            creditsByEpisode.GetValueOrDefault(epA.Id),
-                            ChromaprintFingerprintComparer.SelectCreditsRange([lhs], durA, options));
-                        creditsByEpisode[epB.Id] = MergeBetter(
-                            creditsByEpisode.GetValueOrDefault(epB.Id),
-                            ChromaprintFingerprintComparer.SelectCreditsRange([rhs], durB, options));
+                        continue;
+                    }
+
+                    if (TryGetRuntimeSeconds(epA, out var durA))
+                    {
+                        var windowA = CreditsFingerprintTiming.CreditsWindowStart(durA, CreditsWindowSeconds);
+                        var abs = CreditsFingerprintTiming.ToAbsoluteCreditsRange(windowA, lhs, durA);
+                        if (abs.Valid)
+                        {
+                            AddCandidate(creditsCandidates, epA.Id, abs);
+                        }
+                    }
+
+                    if (TryGetRuntimeSeconds(epB, out var durB))
+                    {
+                        var windowB = CreditsFingerprintTiming.CreditsWindowStart(durB, CreditsWindowSeconds);
+                        var abs = CreditsFingerprintTiming.ToAbsoluteCreditsRange(windowB, rhs, durB);
+                        if (abs.Valid)
+                        {
+                            AddCandidate(creditsCandidates, epB.Id, abs);
+                        }
                     }
                 }
             }
@@ -156,14 +184,39 @@ public sealed class SeasonAnalysisService
                 continue;
             }
 
-            if (!force && _store.IsUnchanged(episode.Id, path, fileInfo.Length, fileInfo.LastWriteTimeUtc.Ticks))
+            if (!TryGetRuntimeSeconds(episode, out var runtime))
             {
                 continue;
             }
 
-            var runtime = GetRuntimeSeconds(episode, fileInfo);
-            var segments = await BuildSegmentsAsync(episode, config, introByEpisode, creditsByEpisode, runtime, path, cancellationToken)
+            var fileUnchanged = !force && _store.IsUnchanged(episode.Id, path, fileInfo.Length, fileInfo.LastWriteTimeUtc.Ticks);
+            if (fileUnchanged && !seasonHasNewOrChangedMedia)
+            {
+                continue;
+            }
+
+            var introByEpisode = introCandidates.TryGetValue(episode.Id, out var introList)
+                ? ChromaprintFingerprintComparer.SelectIntroCandidate(introList, options)
+                : new TimeRangeSeconds();
+            var creditsByEpisode = creditsCandidates.TryGetValue(episode.Id, out var credList)
+                ? ChromaprintFingerprintComparer.SelectCreditsRange(credList, runtime, options)
+                : new TimeRangeSeconds();
+
+            var introMap = introByEpisode.Valid
+                ? new Dictionary<Guid, TimeRangeSeconds> { [episode.Id] = introByEpisode }
+                : new Dictionary<Guid, TimeRangeSeconds>();
+            var creditsMap = creditsByEpisode.Valid
+                ? new Dictionary<Guid, TimeRangeSeconds> { [episode.Id] = creditsByEpisode }
+                : new Dictionary<Guid, TimeRangeSeconds>();
+
+            var segments = await BuildSegmentsAsync(episode, config, introMap, creditsMap, runtime, path, cancellationToken)
                 .ConfigureAwait(false);
+
+            var previous = _store.Load(episode.Id);
+            if (fileUnchanged && previous is not null && SegmentsEquivalent(previous.Segments, segments))
+            {
+                continue;
+            }
 
             var record = new ItemAnalysisRecord
             {
@@ -202,13 +255,27 @@ public sealed class SeasonAnalysisService
             return;
         }
 
-        var runtime = GetRuntimeSeconds(movie, fileInfo);
-        var scanStart = Math.Max(0, runtime - CreditsWindowSeconds);
-        var blackStart = await _ffmpeg.FindCreditsStartByBlackFramesAsync(path, scanStart, runtime, cancellationToken).ConfigureAwait(false);
-        var segments = new List<StoredSegment>();
-        if (blackStart is double start && start > 0)
+        if (!TryGetRuntimeSeconds(movie, out var runtime))
         {
-            segments.Add(new StoredSegment { Type = "Outro", StartSeconds = start, EndSeconds = runtime });
+            _logger.LogDebug("Skipping movie {Name}: missing or short runtime", movie.Name);
+            return;
+        }
+
+        _blackFrameCredits.ResetSeasonState();
+        var creditsWindowStart = CreditsFingerprintTiming.CreditsWindowStart(runtime, CreditsWindowSeconds);
+        var options = new FingerprintComparisonOptions();
+        var credit = await _blackFrameCredits.DetectCreditsAsync(
+            path,
+            runtime,
+            creditsWindowStart,
+            options.MinimumCreditsDuration,
+            BlackFrameCreditsAnalyzer.DefaultBlackFrameMinimumPercentage,
+            cancellationToken).ConfigureAwait(false);
+
+        var segments = new List<StoredSegment>();
+        if (credit is { Valid: true } range)
+        {
+            segments.Add(new StoredSegment { Type = "Outro", StartSeconds = range.Start, EndSeconds = range.End });
         }
 
         _store.Save(new ItemAnalysisRecord
@@ -252,12 +319,17 @@ public sealed class SeasonAnalysisService
         {
             try
             {
-                var scanStart = Math.Max(0, runtime - CreditsWindowSeconds);
-                var blackStart = await _ffmpeg.FindCreditsStartByBlackFramesAsync(path, scanStart, runtime, cancellationToken)
-                    .ConfigureAwait(false);
-                if (blackStart is double start && start > 0)
+                var creditsWindowStart = CreditsFingerprintTiming.CreditsWindowStart(runtime, CreditsWindowSeconds);
+                var credit = await _blackFrameCredits.DetectCreditsAsync(
+                    path,
+                    runtime,
+                    creditsWindowStart,
+                    options.MinimumCreditsDuration,
+                    BlackFrameCreditsAnalyzer.DefaultBlackFrameMinimumPercentage,
+                    cancellationToken).ConfigureAwait(false);
+                if (credit is { Valid: true } range)
                 {
-                    segments.Add(new StoredSegment { Type = "Outro", StartSeconds = start, EndSeconds = runtime });
+                    segments.Add(new StoredSegment { Type = "Outro", StartSeconds = range.Start, EndSeconds = range.End });
                 }
             }
             catch (Exception ex)
@@ -267,6 +339,39 @@ public sealed class SeasonAnalysisService
         }
 
         return segments;
+    }
+
+    private static void AddCandidate(Dictionary<Guid, List<TimeRangeSeconds>> map, Guid episodeId, TimeRangeSeconds range)
+    {
+        if (!map.TryGetValue(episodeId, out var list))
+        {
+            list = [];
+            map[episodeId] = list;
+        }
+
+        list.Add(range);
+    }
+
+    private static bool SegmentsEquivalent(IReadOnlyList<StoredSegment> left, IReadOnlyList<StoredSegment> right)
+    {
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < left.Count; i++)
+        {
+            var a = left[i];
+            var b = right[i];
+            if (!string.Equals(a.Type, b.Type, StringComparison.OrdinalIgnoreCase)
+                || Math.Abs(a.StartSeconds - b.StartSeconds) > 0.05
+                || Math.Abs(a.EndSeconds - b.EndSeconds) > 0.05)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private void LoadCachedFingerprints(
@@ -318,29 +423,20 @@ public sealed class SeasonAnalysisService
         return true;
     }
 
-    private static double GetRuntimeSeconds(BaseItem item, FileInfo? fileInfo)
+    private static bool TryGetRuntimeSeconds(BaseItem item, out double runtimeSeconds)
     {
-        if (item.RunTimeTicks.HasValue)
+        if (!item.RunTimeTicks.HasValue)
         {
-            return TimeSpan.FromTicks(item.RunTimeTicks.Value).TotalSeconds;
+            runtimeSeconds = 0;
+            return false;
         }
 
-        return fileInfo is null ? 0 : 0;
-    }
-
-    private static TimeRangeSeconds MergeBetter(TimeRangeSeconds? current, TimeRangeSeconds candidate)
-    {
-        if (!candidate.Valid)
+        runtimeSeconds = TimeSpan.FromTicks(item.RunTimeTicks.Value).TotalSeconds;
+        if (runtimeSeconds < MinimumEpisodeRuntimeSeconds)
         {
-            return current ?? new TimeRangeSeconds();
+            return false;
         }
 
-        current ??= new TimeRangeSeconds();
-        if (!current.Valid || candidate.Duration > current.Duration)
-        {
-            return candidate;
-        }
-
-        return current;
+        return true;
     }
 }
