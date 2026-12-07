@@ -55,6 +55,12 @@ If `node` is on your `PATH`:
 node --test Jellyfin.Plugin.SmartSkip.Tests/js/client.helpers.test.js
 ```
 
+On Windows (PowerShell or cmd), pass a glob because directory discovery differs from Unix:
+
+```bash
+node --test Jellyfin.Plugin.SmartSkip.Tests\js\*.test.js
+```
+
 ## License
 
 GPL-3.0-only.

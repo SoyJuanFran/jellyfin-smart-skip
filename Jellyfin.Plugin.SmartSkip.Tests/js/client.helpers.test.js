@@ -38,3 +38,26 @@ test('outroSkipAction near end uses next', () => {
     assert.strictEqual(helpers.outroSkipAction({ end: 3598 }, 3600, 3600), 'next');
     assert.strictEqual(helpers.outroSkipAction({ end: 3500 }, 3600, 3600), 'seek');
 });
+
+test('isTextLikeInput ignores range and button inputs', () => {
+    assert.strictEqual(helpers.isTextLikeInput({ tagName: 'INPUT', type: 'range' }), false);
+    assert.strictEqual(helpers.isTextLikeInput({ tagName: 'INPUT', type: 'checkbox' }), false);
+    assert.strictEqual(helpers.isTextLikeInput({ tagName: 'INPUT', type: 'button' }), false);
+    assert.strictEqual(helpers.isTextLikeInput({ tagName: 'INPUT', type: 'text' }), true);
+    assert.strictEqual(helpers.isTextLikeInput({ tagName: 'INPUT' }), true);
+    assert.strictEqual(helpers.isTextLikeInput({ tagName: 'TEXTAREA' }), true);
+    assert.strictEqual(helpers.isTextLikeInput({ tagName: 'SELECT' }), true);
+    assert.strictEqual(helpers.isTextLikeInput({ tagName: 'DIV', isContentEditable: true }), true);
+});
+
+test('playbackPositionOffset for progressive transcode start', () => {
+    assert.strictEqual(helpers.playbackPositionOffset(3600, 1200), 2400);
+    assert.strictEqual(helpers.playbackPositionOffset(3600, 3575), 0);
+    assert.strictEqual(helpers.playbackPositionOffset(null, 100), 0);
+});
+
+test('resolvePositionSeconds uses video time plus offset', () => {
+    const video = { currentTime: 50, duration: 1200 };
+    assert.strictEqual(helpers.resolvePositionSeconds(video, 3600), 2450);
+    assert.strictEqual(helpers.resolvePositionSeconds(video, 1200), 50);
+});
