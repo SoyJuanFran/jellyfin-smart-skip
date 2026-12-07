@@ -191,6 +191,49 @@ public sealed class SeasonAnalysisService
             return TryGetRuntimeSeconds(episode, out _);
         }).ToList();
 
+        var introFpEpisodeCount = eligibleEpisodes.Count(episode => introFps.ContainsKey(episode.Id));
+        var creditsFpEpisodeCount = eligibleEpisodes.Count(episode => creditsFps.ContainsKey(episode.Id));
+
+        var introPass1 = new Dictionary<Guid, TimeRangeSeconds>();
+        var creditsPass1 = new Dictionary<Guid, (TimeRangeSeconds Range, double Runtime)>();
+        foreach (var episode in eligibleEpisodes)
+        {
+            if (!TryGetRuntimeSeconds(episode, out var runtimeForMedian))
+            {
+                continue;
+            }
+
+            if (introCandidates.TryGetValue(episode.Id, out var introListForMedian))
+            {
+                introPass1[episode.Id] = ChromaprintFingerprintComparer.SelectIntroCandidate(
+                    introListForMedian,
+                    options,
+                    introFpEpisodeCount);
+            }
+
+            if (creditsCandidates.TryGetValue(episode.Id, out var credListForMedian))
+            {
+                var credRange = ChromaprintFingerprintComparer.SelectCreditsRange(
+                    credListForMedian,
+                    runtimeForMedian,
+                    options,
+                    creditsFpEpisodeCount);
+                creditsPass1[episode.Id] = (credRange, runtimeForMedian);
+            }
+        }
+
+        var medianIntroDuration = CandidateDensityVoting.Median(
+            introPass1.Values.Where(range => range.Valid).Select(range => range.Duration).ToList());
+        var medianCreditsLength = CandidateDensityVoting.Median(
+            creditsPass1.Values
+                .Where(entry => entry.Range.Valid)
+                .Select(entry => entry.Runtime - entry.Range.Start)
+                .ToList());
+        var medianCreditsStart = CandidateDensityVoting.Median(
+            creditsPass1.Values.Where(entry => entry.Range.Valid).Select(entry => entry.Range.Start).ToList());
+        var consensusIntroDuration = medianIntroDuration > 0 ? (double?)medianIntroDuration : null;
+        var consensusCreditsStart = medianCreditsStart > 0 ? (double?)medianCreditsStart : null;
+
         var processed = 0;
         foreach (var episode in eligibleEpisodes)
         {
@@ -213,12 +256,46 @@ public sealed class SeasonAnalysisService
                 continue;
             }
 
-            var introByEpisode = introCandidates.TryGetValue(episode.Id, out var introList)
-                ? ChromaprintFingerprintComparer.SelectIntroCandidate(introList, options)
-                : new TimeRangeSeconds();
-            var creditsByEpisode = creditsCandidates.TryGetValue(episode.Id, out var credList)
-                ? ChromaprintFingerprintComparer.SelectCreditsRange(credList, runtime, options)
-                : new TimeRangeSeconds();
+            TimeRangeSeconds introByEpisode;
+            if (introCandidates.TryGetValue(episode.Id, out var introList))
+            {
+                var (introRange, _) = ChromaprintFingerprintComparer.SelectIntroCandidateWithVotes(
+                    introList,
+                    options,
+                    introFpEpisodeCount,
+                    consensusIntroDuration);
+                introByEpisode = SeasonCandidateConsistency.RefineIntroSelection(
+                    introRange,
+                    introList,
+                    medianIntroDuration,
+                    options);
+            }
+            else
+            {
+                introByEpisode = new TimeRangeSeconds();
+            }
+
+            TimeRangeSeconds creditsByEpisode;
+            if (creditsCandidates.TryGetValue(episode.Id, out var credList))
+            {
+                var (creditsRange, creditsVotes) = ChromaprintFingerprintComparer.SelectCreditsRangeWithVotes(
+                    credList,
+                    runtime,
+                    options,
+                    creditsFpEpisodeCount,
+                    consensusCreditsStart);
+                creditsByEpisode = SeasonCandidateConsistency.RefineCreditsSelection(
+                    creditsRange,
+                    creditsVotes,
+                    credList,
+                    runtime,
+                    medianCreditsLength,
+                    options);
+            }
+            else
+            {
+                creditsByEpisode = new TimeRangeSeconds();
+            }
 
             var introMap = introByEpisode.Valid
                 ? new Dictionary<Guid, TimeRangeSeconds> { [episode.Id] = introByEpisode }

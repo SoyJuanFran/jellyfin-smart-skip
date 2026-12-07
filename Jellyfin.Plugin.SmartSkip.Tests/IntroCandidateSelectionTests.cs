@@ -27,6 +27,53 @@ public sealed class IntroCandidateSelectionTests
     }
 
     [Fact]
+    public void SelectIntroCandidate_density_voting_ignores_jittered_outlier()
+    {
+        var options = new FingerprintComparisonOptions();
+        var candidates = new[]
+        {
+            new TimeRangeSeconds(0, 90),
+            new TimeRangeSeconds(2.5, 88),
+            new TimeRangeSeconds(2, 89),
+            new TimeRangeSeconds(1, 91),
+            new TimeRangeSeconds(150, 240),
+        };
+
+        var selected = ChromaprintFingerprintComparer.SelectIntroCandidate(candidates, options, seasonEpisodeCountWithFingerprints: 8);
+        Assert.True(selected.Valid);
+        Assert.InRange(selected.Start, 0, 3);
+        Assert.InRange(selected.Duration, 85, 95);
+    }
+
+    [Fact]
+    public void SelectIntroCandidate_rejects_single_vote_when_season_has_many_episodes()
+    {
+        var options = new FingerprintComparisonOptions();
+        var candidates = new[] { new TimeRangeSeconds(0, 90) };
+
+        var selected = ChromaprintFingerprintComparer.SelectIntroCandidate(
+            candidates,
+            options,
+            seasonEpisodeCountWithFingerprints: 6);
+
+        Assert.False(selected.Valid);
+    }
+
+    [Fact]
+    public void SelectIntroCandidate_allows_single_vote_for_short_season()
+    {
+        var options = new FingerprintComparisonOptions();
+        var candidates = new[] { new TimeRangeSeconds(0, 90) };
+
+        var selected = ChromaprintFingerprintComparer.SelectIntroCandidate(
+            candidates,
+            options,
+            seasonEpisodeCountWithFingerprints: 3);
+
+        Assert.True(selected.Valid);
+    }
+
+    [Fact]
     public void SelectIntroCandidate_tie_breaks_with_longer_duration()
     {
         var options = new FingerprintComparisonOptions();

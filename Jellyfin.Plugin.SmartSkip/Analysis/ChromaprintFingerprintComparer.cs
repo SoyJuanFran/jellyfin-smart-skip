@@ -18,7 +18,6 @@ public static class ChromaprintFingerprintComparer
     private const double StartSnapSeconds = 5;
     private const double BridgeMinimumRunDuration = 8.0;
     private const double BridgeMaximumGapShare = 0.5;
-    private const double CreditsClusterToleranceSeconds = 3.0;
 
     public static (TimeRangeSeconds Lhs, TimeRangeSeconds Rhs) Compare(
         uint[] lhsPoints,
@@ -40,9 +39,19 @@ public static class ChromaprintFingerprintComparer
     public static TimeRangeSeconds MergeIntroCandidates(IEnumerable<TimeRangeSeconds> ranges, FingerprintComparisonOptions options) =>
         SelectIntroCandidate(ranges, options);
 
-    public static TimeRangeSeconds SelectIntroCandidate(IEnumerable<TimeRangeSeconds> ranges, FingerprintComparisonOptions options)
+    public static TimeRangeSeconds SelectIntroCandidate(
+        IEnumerable<TimeRangeSeconds> ranges,
+        FingerprintComparisonOptions options,
+        int seasonEpisodeCountWithFingerprints = 0,
+        double? seasonMedianIntroDurationSeconds = null) =>
+        SelectIntroCandidateWithVotes(ranges, options, seasonEpisodeCountWithFingerprints, seasonMedianIntroDurationSeconds).Range;
+
+    public static (TimeRangeSeconds Range, int VoteCount) SelectIntroCandidateWithVotes(
+        IEnumerable<TimeRangeSeconds> ranges,
+        FingerprintComparisonOptions options,
+        int seasonEpisodeCountWithFingerprints = 0,
+        double? seasonMedianIntroDurationSeconds = null)
     {
-        const double clusterToleranceSeconds = 3.0;
         var valid = ranges
             .Where(r => r.Valid
                 && r.Duration >= options.MinimumIntroDuration
@@ -50,40 +59,50 @@ public static class ChromaprintFingerprintComparer
             .ToList();
         if (valid.Count == 0)
         {
-            return new TimeRangeSeconds();
+            return (new TimeRangeSeconds(), 0);
         }
 
-        var groups = new List<List<TimeRangeSeconds>>();
-        foreach (var candidate in valid)
+        var bestIndex = 0;
+        var bestVotes = -1;
+        for (var i = 0; i < valid.Count; i++)
         {
-            var group = groups.FirstOrDefault(g =>
-                Math.Abs(g[0].Start - candidate.Start) <= clusterToleranceSeconds
-                && Math.Abs(g[0].End - candidate.End) <= clusterToleranceSeconds);
-            if (group is null)
+            var votes = CandidateDensityVoting.CountIntroVotes(valid, valid[i]);
+            if (votes > bestVotes || (votes == bestVotes && IntroDensityTieBreak(valid, i, bestIndex, seasonMedianIntroDurationSeconds)))
             {
-                groups.Add([candidate]);
-            }
-            else
-            {
-                group.Add(candidate);
+                bestVotes = votes;
+                bestIndex = i;
             }
         }
 
-        var bestGroup = groups
-            .OrderByDescending(g => g.Count)
-            .ThenByDescending(g => g.Max(r => r.Duration))
-            .First();
+        if (!CandidateDensityVoting.MeetsMinimumVotes(bestVotes, seasonEpisodeCountWithFingerprints))
+        {
+            return (new TimeRangeSeconds(), bestVotes);
+        }
 
-        var pick = bestGroup.OrderByDescending(r => r.Duration).First();
+        var neighborhood = CandidateDensityVoting.IntroNeighborhood(valid, valid[bestIndex]);
+        var pick = CandidateDensityVoting.MedianIntroRange(neighborhood);
         if (pick.Start <= StartSnapSeconds)
         {
             pick = new TimeRangeSeconds(0, pick.End);
         }
 
-        return pick;
+        return (pick, bestVotes);
     }
 
-    public static TimeRangeSeconds SelectCreditsRange(IEnumerable<TimeRangeSeconds> ranges, double episodeDuration, FingerprintComparisonOptions options)
+    public static TimeRangeSeconds SelectCreditsRange(
+        IEnumerable<TimeRangeSeconds> ranges,
+        double episodeDuration,
+        FingerprintComparisonOptions options,
+        int seasonEpisodeCountWithFingerprints = 0,
+        double? seasonMedianCreditsStartSeconds = null) =>
+        SelectCreditsRangeWithVotes(ranges, episodeDuration, options, seasonEpisodeCountWithFingerprints, seasonMedianCreditsStartSeconds).Range;
+
+    public static (TimeRangeSeconds Range, int VoteCount) SelectCreditsRangeWithVotes(
+        IEnumerable<TimeRangeSeconds> ranges,
+        double episodeDuration,
+        FingerprintComparisonOptions options,
+        int seasonEpisodeCountWithFingerprints = 0,
+        double? seasonMedianCreditsStartSeconds = null)
     {
         var valid = ranges
             .Where(r => r.Valid
@@ -93,34 +112,28 @@ public static class ChromaprintFingerprintComparer
             .ToList();
         if (valid.Count == 0)
         {
-            return new TimeRangeSeconds();
+            return (new TimeRangeSeconds(), 0);
         }
 
-        var groups = new List<List<TimeRangeSeconds>>();
-        foreach (var candidate in valid)
+        var bestIndex = 0;
+        var bestVotes = -1;
+        for (var i = 0; i < valid.Count; i++)
         {
-            var group = groups.FirstOrDefault(g =>
-                Math.Abs(g[0].Start - candidate.Start) <= CreditsClusterToleranceSeconds);
-            if (group is null)
+            var votes = CandidateDensityVoting.CountCreditsVotes(valid, valid[i]);
+            if (votes > bestVotes || (votes == bestVotes && CreditsDensityTieBreak(valid, i, bestIndex, seasonMedianCreditsStartSeconds)))
             {
-                groups.Add([candidate]);
-            }
-            else
-            {
-                group.Add(candidate);
+                bestVotes = votes;
+                bestIndex = i;
             }
         }
 
-        var bestGroup = groups
-            .OrderByDescending(g => g.Count)
-            .ThenBy(g => g.Min(r => r.Start))
-            .First();
+        if (!CandidateDensityVoting.MeetsMinimumVotes(bestVotes, seasonEpisodeCountWithFingerprints))
+        {
+            return (new TimeRangeSeconds(), bestVotes);
+        }
 
-        var pick = bestGroup
-            .OrderByDescending(r => r.Duration)
-            .ThenBy(r => r.Start)
-            .First();
-
+        var neighborhood = CandidateDensityVoting.CreditsNeighborhood(valid, valid[bestIndex]);
+        var pick = CandidateDensityVoting.MedianCreditsRange(neighborhood);
         if (pick.Start < 0)
         {
             pick = new TimeRangeSeconds(0, pick.End);
@@ -134,10 +147,68 @@ public static class ChromaprintFingerprintComparer
 
         if (pick.Start >= episodeDuration)
         {
-            return new TimeRangeSeconds();
+            return (new TimeRangeSeconds(), bestVotes);
         }
 
-        return new TimeRangeSeconds(pick.Start, end);
+        return (new TimeRangeSeconds(pick.Start, end), bestVotes);
+    }
+
+    private static bool IntroDensityTieBreak(
+        IReadOnlyList<TimeRangeSeconds> valid,
+        int challenger,
+        int incumbent,
+        double? seasonMedianIntroDurationSeconds)
+    {
+        var challengerMedian = CandidateDensityVoting.MedianIntroRange(
+            CandidateDensityVoting.IntroNeighborhood(valid, valid[challenger]));
+        var incumbentMedian = CandidateDensityVoting.MedianIntroRange(
+            CandidateDensityVoting.IntroNeighborhood(valid, valid[incumbent]));
+
+        if (seasonMedianIntroDurationSeconds is double consensus)
+        {
+            var challengerDistance = Math.Abs(challengerMedian.Duration - consensus);
+            var incumbentDistance = Math.Abs(incumbentMedian.Duration - consensus);
+            if (challengerDistance < incumbentDistance - 0.01)
+            {
+                return true;
+            }
+
+            if (incumbentDistance < challengerDistance - 0.01)
+            {
+                return false;
+            }
+        }
+
+        return challengerMedian.Duration > incumbentMedian.Duration;
+    }
+
+    private static bool CreditsDensityTieBreak(
+        IReadOnlyList<TimeRangeSeconds> valid,
+        int challenger,
+        int incumbent,
+        double? seasonMedianCreditsStartSeconds)
+    {
+        var challengerMedian = CandidateDensityVoting.MedianCreditsRange(
+            CandidateDensityVoting.CreditsNeighborhood(valid, valid[challenger]));
+        var incumbentMedian = CandidateDensityVoting.MedianCreditsRange(
+            CandidateDensityVoting.CreditsNeighborhood(valid, valid[incumbent]));
+
+        if (seasonMedianCreditsStartSeconds is double consensus)
+        {
+            var challengerDistance = Math.Abs(challengerMedian.Start - consensus);
+            var incumbentDistance = Math.Abs(incumbentMedian.Start - consensus);
+            if (challengerDistance < incumbentDistance - 0.01)
+            {
+                return true;
+            }
+
+            if (incumbentDistance < challengerDistance - 0.01)
+            {
+                return false;
+            }
+        }
+
+        return challengerMedian.Duration < incumbentMedian.Duration;
     }
 
     private static (List<TimeRangeSeconds> Lhs, List<TimeRangeSeconds> Rhs) SearchInvertedIndex(

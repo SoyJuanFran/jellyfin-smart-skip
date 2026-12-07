@@ -23,7 +23,7 @@ Published segments: `IMediaSegmentManager.RunSegmentPluginProviders` when `Publi
 
 ## Detection
 
-- Intros: pairwise chromaprint, then **vote by cluster** (~3 s start/end tolerance; tie-break longer duration).
+- Intros: pairwise chromaprint, then **density voting** (±3 s on start/end; median of winning neighbourhood; season median tie-break; min 2 votes when ≥4 episodes).
 - Credits chromaprint: window-relative matches converted to **absolute** time per episode (`CreditsFingerprintTiming`); outro end = episode `RunTimeTicks` runtime.
 - Credits fallback: Intro Skipper-style **black-frame** search (`BlackFrameCreditsAnalyzer` + scaled/fps-limited FFmpeg).
 - Season refresh: any new/changed episode re-runs comparison for the whole season (cached fingerprints for unchanged files); only episodes whose stored segments change are rewritten.

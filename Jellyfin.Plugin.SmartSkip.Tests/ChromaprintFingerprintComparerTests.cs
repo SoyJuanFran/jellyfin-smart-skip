@@ -55,6 +55,33 @@ public sealed class ChromaprintFingerprintComparerTests
     }
 
     [Fact]
+    public void SelectCreditsRange_density_voting_rejects_early_long_outlier()
+    {
+        var options = new FingerprintComparisonOptions();
+        var candidates = new[]
+        {
+            new Models.TimeRangeSeconds(3437.5, 3795),
+            new Models.TimeRangeSeconds(3440, 3800),
+            new Models.TimeRangeSeconds(3435, 3790),
+            new Models.TimeRangeSeconds(3438, 3798),
+            new Models.TimeRangeSeconds(3100, 3800),
+        };
+
+        var cred = ChromaprintFingerprintComparer.SelectCreditsRange(candidates, 3800, options, seasonEpisodeCountWithFingerprints: 10);
+        Assert.True(cred.Valid);
+        Assert.InRange(cred.Start, 3434, 3442);
+    }
+
+    [Fact]
+    public void SelectCreditsRange_rejects_single_vote_when_season_is_large()
+    {
+        var options = new FingerprintComparisonOptions();
+        var candidates = new[] { new Models.TimeRangeSeconds(3500, 3600) };
+        var cred = ChromaprintFingerprintComparer.SelectCreditsRange(candidates, 3800, options, seasonEpisodeCountWithFingerprints: 5);
+        Assert.False(cred.Valid);
+    }
+
+    [Fact]
     public void SelectCreditsRange_votes_by_start_cluster()
     {
         var options = new FingerprintComparisonOptions();
