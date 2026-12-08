@@ -28,6 +28,7 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         services.AddSingleton<FingerprintCache>();
         services.AddSingleton<FfmpegConcurrencyGate>();
         services.AddSingleton<FfmpegChromaprintService>();
+        services.AddSingleton<IChromaprintFfmpeg>(sp => sp.GetRequiredService<FfmpegChromaprintService>());
         services.AddSingleton<BlackFrameCreditsAnalyzer>();
         services.AddSingleton<ChapterSegmentAnalyzer>();
         services.AddSingleton<SeasonDetectionEngine>();
