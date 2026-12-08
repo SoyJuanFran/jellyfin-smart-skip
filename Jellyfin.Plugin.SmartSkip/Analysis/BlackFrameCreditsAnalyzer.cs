@@ -17,15 +17,16 @@ namespace Jellyfin.Plugin.SmartSkip.Analysis;
 public sealed class BlackFrameCreditsAnalyzer
 {
     public const int DefaultBlackFrameMinimumPercentage = 85;
-    public const int DefaultBlackFrameThreshold = 28;
+    public const int DefaultBlackFrameThreshold = 32;
+    public const int CreditsScanBlackframeAmount = 0;
 
-    private readonly FfmpegChromaprintService _ffmpeg;
+    private readonly IChromaprintFfmpeg _ffmpeg;
     private readonly ILogger<BlackFrameCreditsAnalyzer> _logger;
     private readonly TimeSpan _maximumError = TimeSpan.FromSeconds(4);
 
     private double _searchStart;
 
-    public BlackFrameCreditsAnalyzer(FfmpegChromaprintService ffmpeg, ILogger<BlackFrameCreditsAnalyzer> logger)
+    public BlackFrameCreditsAnalyzer(IChromaprintFfmpeg ffmpeg, ILogger<BlackFrameCreditsAnalyzer> logger)
     {
         _ffmpeg = ffmpeg;
         _logger = logger;
@@ -39,6 +40,23 @@ public sealed class BlackFrameCreditsAnalyzer
         double creditsFingerprintStartSeconds,
         double minimumCreditsDuration,
         int minimumBlackPercentage,
+        CancellationToken cancellationToken) =>
+        await DetectCreditsAsync(
+            mediaPath,
+            durationSeconds,
+            creditsFingerprintStartSeconds,
+            minimumCreditsDuration,
+            minimumBlackPercentage,
+            DefaultBlackFrameThreshold,
+            cancellationToken).ConfigureAwait(false);
+
+    public async Task<TimeRangeSeconds?> DetectCreditsAsync(
+        string mediaPath,
+        double durationSeconds,
+        double creditsFingerprintStartSeconds,
+        double minimumCreditsDuration,
+        int minimumBlackPercentage,
+        int blackFrameThreshold,
         CancellationToken cancellationToken)
     {
         var maxSearchDistance = durationSeconds - creditsFingerprintStartSeconds;
@@ -55,39 +73,57 @@ public sealed class BlackFrameCreditsAnalyzer
                 creditsFingerprintStartSeconds,
                 minimumCreditsDuration,
                 minimumBlackPercentage,
+                blackFrameThreshold,
                 cancellationToken).ConfigureAwait(false);
         }
 
-        var credit = await AnalyzeMediaFileAsync(
+        var startSeconds = await FindCreditsStartAsync(
             mediaPath,
             durationSeconds,
             creditsFingerprintStartSeconds,
             _searchStart,
             minimumCreditsDuration,
             minimumBlackPercentage,
+            blackFrameThreshold,
             cancellationToken).ConfigureAwait(false);
 
-        if (credit is not { Valid: true } range)
+        if (startSeconds is not > 0)
         {
             return null;
         }
 
-        _searchStart = durationSeconds - range.Start + minimumCreditsDuration;
-        return range;
+        var endSeconds = await FindCreditsEndAsync(
+            mediaPath,
+            durationSeconds,
+            startSeconds.Value,
+            minimumCreditsDuration,
+            minimumBlackPercentage,
+            blackFrameThreshold,
+            cancellationToken).ConfigureAwait(false);
+
+        if (endSeconds <= startSeconds)
+        {
+            return null;
+        }
+
+        _searchStart = durationSeconds - startSeconds.Value + minimumCreditsDuration;
+        return new TimeRangeSeconds(startSeconds.Value, endSeconds);
     }
 
-    internal async Task<TimeRangeSeconds?> AnalyzeMediaFileAsync(
+    internal async Task<double?> FindCreditsStartAsync(
         string mediaPath,
         double durationSeconds,
         double creditsFingerprintStartSeconds,
         double initialStartFromEnd,
         double minimumCreditsDuration,
         int minimumBlackPercentage,
+        int blackFrameThreshold,
         CancellationToken cancellationToken)
     {
         var searchDistance = 2 * minimumCreditsDuration;
-        var upperLimit = Math.Min(initialStartFromEnd, durationSeconds - creditsFingerprintStartSeconds);
-        var lowerLimit = Math.Max(initialStartFromEnd - searchDistance, minimumCreditsDuration);
+        var maxFromEnd = durationSeconds - creditsFingerprintStartSeconds;
+        var upperLimit = maxFromEnd;
+        var lowerLimit = minimumCreditsDuration;
 
         var searchStart = TimeSpan.FromSeconds(upperLimit);
         var searchEnd = TimeSpan.FromSeconds(lowerLimit);
@@ -105,7 +141,8 @@ public sealed class BlackFrameCreditsAnalyzer
                 rangeStart,
                 rangeEnd,
                 minimumBlackPercentage,
-                DefaultBlackFrameThreshold,
+                blackFrameThreshold,
+                CreditsScanBlackframeAmount,
                 cancellationToken).ConfigureAwait(false);
 
             if (blackFrames.Count == 0)
@@ -124,20 +161,54 @@ public sealed class BlackFrameCreditsAnalyzer
 
                 if (upperLimit - midpoint.TotalSeconds < _maximumError.TotalSeconds)
                 {
-                    upperLimit = Math.Min(
-                        upperLimit + (0.5 * searchDistance),
-                        durationSeconds - creditsFingerprintStartSeconds);
+                    upperLimit = Math.Min(upperLimit + (0.5 * searchDistance), maxFromEnd);
                     searchStart = TimeSpan.FromSeconds(upperLimit);
                 }
             }
         }
 
-        if (firstBlackFrameTime is > 0)
+        return firstBlackFrameTime;
+    }
+
+    internal async Task<double> FindCreditsEndAsync(
+        string mediaPath,
+        double durationSeconds,
+        double creditsStartSeconds,
+        double minimumCreditsDuration,
+        int minimumBlackPercentage,
+        int blackFrameThreshold,
+        CancellationToken cancellationToken)
+    {
+        var searchStart = creditsStartSeconds + minimumCreditsDuration;
+        var searchEnd = durationSeconds;
+        var low = searchStart;
+        var high = searchEnd;
+        double lastBlackEnd = searchEnd;
+
+        while (high - low > _maximumError.TotalSeconds)
         {
-            return new TimeRangeSeconds(firstBlackFrameTime.Value, durationSeconds);
+            var midpoint = (low + high) / 2;
+            var blackFrames = await _ffmpeg.DetectBlackFramesAsync(
+                mediaPath,
+                midpoint - 1,
+                midpoint + 1,
+                minimumBlackPercentage,
+                blackFrameThreshold,
+                CreditsScanBlackframeAmount,
+                cancellationToken).ConfigureAwait(false);
+
+            if (blackFrames.Count > 0)
+            {
+                lastBlackEnd = midpoint + 1;
+                low = midpoint;
+            }
+            else
+            {
+                high = midpoint;
+            }
         }
 
-        return null;
+        return Math.Min(lastBlackEnd, durationSeconds);
     }
 
     internal async Task<double> FindSearchStartAsync(
@@ -146,6 +217,7 @@ public sealed class BlackFrameCreditsAnalyzer
         double creditsFingerprintStartSeconds,
         double minimumCreditsDuration,
         int minimumBlackPercentage,
+        int blackFrameThreshold,
         CancellationToken cancellationToken)
     {
         var searchStart = 3d * minimumCreditsDuration;
@@ -160,7 +232,8 @@ public sealed class BlackFrameCreditsAnalyzer
                 scanTime - 1.0,
                 scanTime,
                 minimumBlackPercentage,
-                DefaultBlackFrameThreshold,
+                blackFrameThreshold,
+                CreditsScanBlackframeAmount,
                 cancellationToken).ConfigureAwait(false);
 
             if (blackFrames.Count < 3)
@@ -172,9 +245,8 @@ public sealed class BlackFrameCreditsAnalyzer
         }
 
         _logger.LogDebug(
-            "Maximum distance reached when finding search start for \"{Path}\". Using {Distance:F2}s from end",
-            mediaPath,
-            maxSearchStart);
-        return maxSearchStart;
+            "Maximum distance reached when finding search start for \"{Path}\". Scanning full credits window",
+            mediaPath);
+        return minimumCreditsDuration;
     }
 }

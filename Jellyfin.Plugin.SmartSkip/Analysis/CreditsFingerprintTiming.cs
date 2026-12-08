@@ -13,6 +13,9 @@ public static class CreditsFingerprintTiming
     public static double CreditsWindowStart(double runtimeSeconds, double creditsWindowSeconds) =>
         Math.Max(0, runtimeSeconds - creditsWindowSeconds);
 
+    public static double CreditsWindowStart(double runtimeSeconds) =>
+        CreditsWindowStart(runtimeSeconds, CreditsWindow.WindowSeconds(runtimeSeconds));
+
     public static TimeRangeSeconds ToAbsoluteCreditsRange(
         double creditsWindowStartSeconds,
         TimeRangeSeconds windowRelative,

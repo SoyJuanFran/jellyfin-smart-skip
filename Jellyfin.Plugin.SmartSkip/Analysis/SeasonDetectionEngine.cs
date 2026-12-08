@@ -1,0 +1,394 @@
+// SPDX-FileCopyrightText: 2026 Smart Skip contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+using Jellyfin.Plugin.SmartSkip.Models;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.SmartSkip.Analysis;
+
+public sealed class SeasonDetectionEngine
+{
+    private readonly BlackFrameCreditsAnalyzer _blackFrameCredits;
+    private readonly ChapterSegmentAnalyzer _chapterAnalyzer;
+    private readonly ILogger<SeasonDetectionEngine> _logger;
+
+    public SeasonDetectionEngine(
+        BlackFrameCreditsAnalyzer blackFrameCredits,
+        ChapterSegmentAnalyzer chapterAnalyzer,
+        ILogger<SeasonDetectionEngine> logger)
+    {
+        _blackFrameCredits = blackFrameCredits;
+        _chapterAnalyzer = chapterAnalyzer;
+        _logger = logger;
+    }
+
+    public async Task<Dictionary<Guid, List<DetectionSegmentResult>>> DetectSeasonAsync(
+        IReadOnlyList<SeasonEpisodeMedia> episodes,
+        IReadOnlyDictionary<Guid, uint[]> introFingerprints,
+        IReadOnlyDictionary<Guid, uint[]> creditsFingerprints,
+        DetectionPolicy policy,
+        SeasonDetectionStatsSink? stats,
+        CancellationToken cancellationToken)
+    {
+        _blackFrameCredits.ResetSeasonState();
+        var options = policy.ComparisonOptions;
+        var results = episodes.ToDictionary(episode => episode.ItemId, _ => new List<DetectionSegmentResult>());
+
+        var introCandidates = BuildIntroCandidates(episodes, introFingerprints, options);
+        var creditsCandidates = BuildCreditsCandidates(episodes, creditsFingerprints, options);
+
+        var introFpCount = episodes.Count(episode => introFingerprints.ContainsKey(episode.ItemId));
+        var creditsFpCount = episodes.Count(episode => creditsFingerprints.ContainsKey(episode.ItemId));
+
+        var introPass1 = new Dictionary<Guid, TimeRangeSeconds>();
+        var creditsPass1 = new Dictionary<Guid, (TimeRangeSeconds Range, double Runtime)>();
+        foreach (var episode in episodes)
+        {
+            if (introCandidates.TryGetValue(episode.ItemId, out var introList))
+            {
+                introPass1[episode.ItemId] = ChromaprintFingerprintComparer.SelectIntroCandidate(introList, options, introFpCount);
+            }
+
+            if (creditsCandidates.TryGetValue(episode.ItemId, out var credList))
+            {
+                var credRange = ChromaprintFingerprintComparer.SelectCreditsRange(
+                    credList,
+                    episode.RuntimeSeconds,
+                    options,
+                    creditsFpCount);
+                creditsPass1[episode.ItemId] = (credRange, episode.RuntimeSeconds);
+            }
+        }
+
+        var medianIntroDuration = CandidateDensityVoting.Median(
+            introPass1.Values.Where(range => range.Valid).Select(range => range.Duration).ToList());
+        var medianCreditsLength = CandidateDensityVoting.Median(
+            creditsPass1.Values.Where(entry => entry.Range.Valid).Select(entry => entry.Runtime - entry.Range.Start).ToList());
+        var medianCreditsStart = CandidateDensityVoting.Median(
+            creditsPass1.Values.Where(entry => entry.Range.Valid).Select(entry => entry.Range.Start).ToList());
+        var consensusIntroDuration = medianIntroDuration > 0 ? (double?)medianIntroDuration : null;
+        var consensusCreditsStart = medianCreditsStart > 0 ? (double?)medianCreditsStart : null;
+
+        foreach (var episode in episodes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var segments = new List<DetectionSegmentResult>();
+
+            if (policy.DetectIntros)
+            {
+                TimeRangeSeconds? chapterIntro = policy.UseChapterMarkers
+                    ? _chapterAnalyzer.ResolveIntroFromChapters(episode.Chapters, episode.RuntimeSeconds, options)
+                    : null;
+                TimeRangeSeconds intro;
+                SegmentDetectionSource introSource;
+                if (chapterIntro is { Valid: true })
+                {
+                    intro = chapterIntro;
+                    introSource = SegmentDetectionSource.Chapter;
+                }
+                else if (introCandidates.TryGetValue(episode.ItemId, out var introList))
+                {
+                    var (introRange, _) = ChromaprintFingerprintComparer.SelectIntroCandidateWithVotes(
+                        introList,
+                        options,
+                        introFpCount,
+                        consensusIntroDuration);
+                    intro = SeasonCandidateConsistency.RefineIntroSelection(
+                        introRange,
+                        introList,
+                        medianIntroDuration,
+                        options);
+                    introSource = SegmentDetectionSource.Chromaprint;
+                }
+                else
+                {
+                    intro = new TimeRangeSeconds();
+                    introSource = SegmentDetectionSource.Chromaprint;
+                }
+
+                if (intro.Valid)
+                {
+                    var merged = ChromaprintFingerprintComparer.MergeIntroCandidates([intro], options);
+                    if (merged.Valid)
+                    {
+                        segments.Add(new DetectionSegmentResult
+                        {
+                            Type = "Intro",
+                            StartSeconds = merged.Start,
+                            EndSeconds = merged.End,
+                            Source = introSource,
+                        });
+                        if (stats is not null)
+                        {
+                            stats.IntroChromaprint++;
+                        }
+                    }
+                }
+            }
+
+            if (policy.DetectCredits)
+            {
+                var previewFromChapter = policy.UseChapterMarkers
+                    ? _chapterAnalyzer.ResolvePreviewFromChapters(episode.Chapters, episode.RuntimeSeconds, options)
+                    : null;
+                var recapFromChapter = policy.UseChapterMarkers
+                    ? _chapterAnalyzer.ResolveRecapFromChapters(episode.Chapters, episode.RuntimeSeconds, options)
+                    : null;
+
+                if (recapFromChapter is { Valid: true })
+                {
+                    segments.Add(new DetectionSegmentResult
+                    {
+                        Type = "Recap",
+                        StartSeconds = recapFromChapter.Start,
+                        EndSeconds = recapFromChapter.End,
+                        Source = SegmentDetectionSource.Chapter,
+                    });
+                }
+
+                TimeRangeSeconds? chapterCredits = policy.UseChapterMarkers
+                    ? _chapterAnalyzer.ResolveCreditsFromChapters(episode.Chapters, episode.RuntimeSeconds, options)
+                    : null;
+
+                TimeRangeSeconds chromaprintCredits = new();
+                if (creditsCandidates.TryGetValue(episode.ItemId, out var credList))
+                {
+                    var (creditsRange, creditsVotes) = ChromaprintFingerprintComparer.SelectCreditsRangeWithVotes(
+                        credList,
+                        episode.RuntimeSeconds,
+                        options,
+                        creditsFpCount,
+                        consensusCreditsStart);
+                    chromaprintCredits = SeasonCandidateConsistency.RefineCreditsSelection(
+                        creditsRange,
+                        creditsVotes,
+                        credList,
+                        episode.RuntimeSeconds,
+                        medianCreditsLength,
+                        options);
+                }
+
+                var credits = new TimeRangeSeconds();
+                var creditsSource = SegmentDetectionSource.Chromaprint;
+                if (chapterCredits is { Valid: true })
+                {
+                    credits = chapterCredits;
+                    creditsSource = SegmentDetectionSource.Chapter;
+                }
+                else
+                {
+                    TimeRangeSeconds? blackCredits = null;
+                    try
+                    {
+                        var creditsWindowStart = CreditsFingerprintTiming.CreditsWindowStart(episode.RuntimeSeconds);
+                        blackCredits = await _blackFrameCredits.DetectCreditsAsync(
+                            episode.MediaPath,
+                            episode.RuntimeSeconds,
+                            creditsWindowStart,
+                            options.MinimumCreditsDuration,
+                            BlackFrameCreditsAnalyzer.DefaultBlackFrameMinimumPercentage,
+                            cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogDebug(ex, "Black-frame credits failed for {Path}", episode.MediaPath);
+                    }
+
+                    if (chromaprintCredits.Valid && blackCredits is { Valid: true })
+                    {
+                        credits = CreditsSegmentMerge.CombineChromaprintAndBlackFrame(chromaprintCredits, blackCredits);
+                        creditsSource = SegmentDetectionSource.Combined;
+                        if (stats is not null)
+                        {
+                            stats.CreditsChromaprint++;
+                            stats.CreditsBlackFrame++;
+                        }
+                    }
+                    else if (chromaprintCredits.Valid)
+                    {
+                        credits = chromaprintCredits;
+                        creditsSource = SegmentDetectionSource.Chromaprint;
+                        if (stats is not null)
+                        {
+                            stats.CreditsChromaprint++;
+                        }
+                    }
+                    else if (blackCredits is { Valid: true })
+                    {
+                        if (consensusCreditsStart is double medianStart
+                            && blackCredits.Start < medianStart - 45)
+                        {
+                            blackCredits = null;
+                        }
+
+                        if (blackCredits is { Valid: true })
+                        {
+                            credits = blackCredits;
+                            creditsSource = SegmentDetectionSource.BlackFrame;
+                            if (stats is not null)
+                            {
+                                stats.CreditsBlackFrame++;
+                            }
+                        }
+                        else
+                        {
+                            credits = new TimeRangeSeconds();
+                            if (stats is not null)
+                            {
+                                stats.NoCredits++;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        credits = new TimeRangeSeconds();
+                        creditsSource = SegmentDetectionSource.Chromaprint;
+                        if (stats is not null)
+                        {
+                            stats.NoCredits++;
+                        }
+                    }
+                }
+
+                if (credits.Valid)
+                {
+                    var previewStart = previewFromChapter?.Start
+                        ?? _chapterAnalyzer.FindFirstChapterStart(
+                            episode.Chapters,
+                            episode.RuntimeSeconds,
+                            ChapterSegmentMode.Preview,
+                            credits.Start + 1,
+                            options);
+                    credits = CreditsSegmentMerge.ClipOutroEndAtPreview(credits, previewStart, episode.RuntimeSeconds);
+
+                    if (episode.RuntimeSeconds - credits.End <= CreditsAnalysisConstants.PostCreditsSceneThresholdSeconds)
+                    {
+                        credits = new TimeRangeSeconds(credits.Start, episode.RuntimeSeconds);
+                    }
+
+                    segments.Add(new DetectionSegmentResult
+                    {
+                        Type = "Outro",
+                        StartSeconds = credits.Start,
+                        EndSeconds = credits.End,
+                        Source = creditsSource,
+                    });
+                }
+
+                if (previewFromChapter is { Valid: true })
+                {
+                    segments.Add(new DetectionSegmentResult
+                    {
+                        Type = "Preview",
+                        StartSeconds = previewFromChapter.Start,
+                        EndSeconds = previewFromChapter.End,
+                        Source = SegmentDetectionSource.Chapter,
+                    });
+                }
+            }
+
+            results[episode.ItemId] = segments;
+        }
+
+        return results;
+    }
+
+    private static Dictionary<Guid, List<TimeRangeSeconds>> BuildIntroCandidates(
+        IReadOnlyList<SeasonEpisodeMedia> episodes,
+        IReadOnlyDictionary<Guid, uint[]> introFingerprints,
+        FingerprintComparisonOptions options)
+    {
+        var map = new Dictionary<Guid, List<TimeRangeSeconds>>();
+        for (var i = 0; i < episodes.Count; i++)
+        {
+            for (var j = i + 1; j < episodes.Count; j++)
+            {
+                var left = episodes[i];
+                var right = episodes[j];
+                if (!introFingerprints.TryGetValue(left.ItemId, out var fpLeft)
+                    || !introFingerprints.TryGetValue(right.ItemId, out var fpRight))
+                {
+                    continue;
+                }
+
+                var (lhs, rhs) = ChromaprintFingerprintComparer.Compare(fpLeft, fpRight, FingerprintComparisonMode.Introduction, options);
+                if (!lhs.Valid)
+                {
+                    continue;
+                }
+
+                AddCandidate(map, left.ItemId, lhs);
+                AddCandidate(map, right.ItemId, rhs);
+            }
+        }
+
+        return map;
+    }
+
+    private static Dictionary<Guid, List<TimeRangeSeconds>> BuildCreditsCandidates(
+        IReadOnlyList<SeasonEpisodeMedia> episodes,
+        IReadOnlyDictionary<Guid, uint[]> creditsFingerprints,
+        FingerprintComparisonOptions options)
+    {
+        var map = new Dictionary<Guid, List<TimeRangeSeconds>>();
+        for (var i = 0; i < episodes.Count; i++)
+        {
+            for (var j = i + 1; j < episodes.Count; j++)
+            {
+                var epA = episodes[i];
+                var epB = episodes[j];
+                if (!creditsFingerprints.TryGetValue(epA.ItemId, out var fpA)
+                    || !creditsFingerprints.TryGetValue(epB.ItemId, out var fpB))
+                {
+                    continue;
+                }
+
+                var (lhs, rhs) = ChromaprintFingerprintComparer.Compare(fpA, fpB, FingerprintComparisonMode.Credits, options);
+                if (!lhs.Valid)
+                {
+                    continue;
+                }
+
+                var windowA = CreditsWindow.WindowSeconds(epA.RuntimeSeconds);
+                var windowStartA = CreditsFingerprintTiming.CreditsWindowStart(epA.RuntimeSeconds, windowA);
+                var absA = CreditsFingerprintTiming.ToAbsoluteCreditsRange(windowStartA, lhs, epA.RuntimeSeconds);
+                if (absA.Valid)
+                {
+                    AddCandidate(map, epA.ItemId, absA);
+                }
+
+                var windowB = CreditsWindow.WindowSeconds(epB.RuntimeSeconds);
+                var windowStartB = CreditsFingerprintTiming.CreditsWindowStart(epB.RuntimeSeconds, windowB);
+                var absB = CreditsFingerprintTiming.ToAbsoluteCreditsRange(windowStartB, rhs, epB.RuntimeSeconds);
+                if (absB.Valid)
+                {
+                    AddCandidate(map, epB.ItemId, absB);
+                }
+            }
+        }
+
+        return map;
+    }
+
+    private static void AddCandidate(Dictionary<Guid, List<TimeRangeSeconds>> map, Guid episodeId, TimeRangeSeconds range)
+    {
+        if (!map.TryGetValue(episodeId, out var list))
+        {
+            list = [];
+            map[episodeId] = list;
+        }
+
+        list.Add(range);
+    }
+}
+
+public sealed class SeasonDetectionStatsSink
+{
+    public int IntroChromaprint { get; set; }
+
+    public int CreditsChromaprint { get; set; }
+
+    public int CreditsBlackFrame { get; set; }
+
+    public int NoCredits { get; set; }
+}

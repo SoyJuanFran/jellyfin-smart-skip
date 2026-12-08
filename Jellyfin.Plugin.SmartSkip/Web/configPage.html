@@ -35,6 +35,10 @@
                     <span>Detect credits</span></label>
             </div>
             <div class="checkboxContainer">
+                <label><input id="UseChapterMarkers" type="checkbox" is="emby-checkbox" />
+                    <span>Use chapter markers</span></label>
+            </div>
+            <div class="checkboxContainer">
                 <label><input id="DetectCreditsInMovies" type="checkbox" is="emby-checkbox" />
                     <span>Detect credits in movies</span></label>
             </div>
@@ -113,6 +117,7 @@
                     document.getElementById("AutoSkipCredits").checked = !!cfg.AutoSkipCredits;
                     document.getElementById("DetectIntros").checked = cfg.DetectIntros !== false;
                     document.getElementById("DetectCredits").checked = cfg.DetectCredits !== false;
+                    document.getElementById("UseChapterMarkers").checked = cfg.UseChapterMarkers !== false;
                     document.getElementById("DetectCreditsInMovies").checked = !!cfg.DetectCreditsInMovies;
                     document.getElementById("AnalyzeNewContent").checked = cfg.AnalyzeNewContent !== false;
                     document.getElementById("PublishMediaSegments").checked = cfg.PublishMediaSegments !== false;
@@ -145,6 +150,7 @@
                     cfg.AutoSkipCredits = document.getElementById("AutoSkipCredits").checked;
                     cfg.DetectIntros = document.getElementById("DetectIntros").checked;
                     cfg.DetectCredits = document.getElementById("DetectCredits").checked;
+                    cfg.UseChapterMarkers = document.getElementById("UseChapterMarkers").checked;
                     cfg.DetectCreditsInMovies = document.getElementById("DetectCreditsInMovies").checked;
                     cfg.AnalyzeNewContent = document.getElementById("AnalyzeNewContent").checked;
                     cfg.PublishMediaSegments = document.getElementById("PublishMediaSegments").checked;

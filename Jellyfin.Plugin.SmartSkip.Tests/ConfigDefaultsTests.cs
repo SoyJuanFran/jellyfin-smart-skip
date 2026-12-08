@@ -16,5 +16,6 @@ public sealed class ConfigDefaultsTests
         Assert.True(cfg.AnalyzeNewContent);
         Assert.Equal(1, cfg.ClampedMaxParallelism);
         Assert.False(cfg.DetectCreditsInMovies);
+        Assert.True(cfg.UseChapterMarkers);
     }
 }

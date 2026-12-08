@@ -29,6 +29,8 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         services.AddSingleton<FfmpegConcurrencyGate>();
         services.AddSingleton<FfmpegChromaprintService>();
         services.AddSingleton<BlackFrameCreditsAnalyzer>();
+        services.AddSingleton<ChapterSegmentAnalyzer>();
+        services.AddSingleton<SeasonDetectionEngine>();
         services.AddSingleton<SegmentPublishService>();
         services.AddSingleton<SeasonAnalysisService>();
         services.AddSingleton<AnalysisCoordinator>();

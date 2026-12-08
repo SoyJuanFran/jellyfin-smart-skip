@@ -8,7 +8,7 @@ public sealed class FingerprintComparisonOptions
     public const int DefaultMinimumIntroDuration = 15;
     public const int DefaultMaximumIntroDuration = 120;
     public const int DefaultMinimumCreditsDuration = 30;
-    public const int DefaultMaximumCreditsDuration = 450;
+    public const int DefaultMaximumCreditsDuration = 600;
     public const int MaximumFingerprintPointDifferences = 6;
     public const double MaximumTimeSkip = 3.5;
     public const int DefaultInvertedIndexShift = 2;

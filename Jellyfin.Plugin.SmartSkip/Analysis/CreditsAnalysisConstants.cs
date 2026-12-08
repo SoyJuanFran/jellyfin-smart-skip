@@ -5,10 +5,10 @@ namespace Jellyfin.Plugin.SmartSkip.Analysis;
 
 public static class CreditsAnalysisConstants
 {
-    public const double DefaultCreditsWindowSeconds = 450;
-
     public const double PostCreditsSceneThresholdSeconds = 10;
 
-    public static string CreditsFingerprintRegion =>
-        FormattableString.Invariant($"credits-w{(int)DefaultCreditsWindowSeconds}");
+    public static double DefaultCreditsWindowSeconds => CreditsWindow.WindowSeconds(3600);
+
+    public static string CreditsFingerprintRegion(double runtimeSeconds) =>
+        CreditsWindow.FingerprintRegionKey(CreditsWindow.WindowSeconds(runtimeSeconds));
 }

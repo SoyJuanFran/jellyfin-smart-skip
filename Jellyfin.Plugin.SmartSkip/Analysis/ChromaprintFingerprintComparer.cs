@@ -316,10 +316,108 @@ public static class ChromaprintFingerprintComparer
             return (new TimeRangeSeconds(), new TimeRangeSeconds());
         }
 
+        (bestStart, bestEnd) = ExtendMatchedRun(lhs, rhs, leftOffset, rightOffset, bestStart, bestEnd, options);
+
         return (
             new TimeRangeSeconds(bestStart * ChromaprintConstants.SampleDuration, bestEnd * ChromaprintConstants.SampleDuration),
             new TimeRangeSeconds((bestStart + positionShift) * ChromaprintConstants.SampleDuration, (bestEnd + positionShift) * ChromaprintConstants.SampleDuration));
     }
+
+    private static (int Start, int End) ExtendMatchedRun(
+        uint[] lhs,
+        uint[] rhs,
+        int leftOffset,
+        int rightOffset,
+        int start,
+        int end,
+        FingerprintComparisonOptions options)
+    {
+        var upperLimit = Math.Min(lhs.Length - leftOffset, rhs.Length - rightOffset);
+        var maxGap = (int)Math.Ceiling(options.MaxTimeSkipSeconds / ChromaprintConstants.SampleDuration);
+
+        while (start > leftOffset)
+        {
+            var prevL = start - 1;
+            var prevR = prevL - leftOffset + rightOffset;
+            if (prevR < 0)
+            {
+                break;
+            }
+
+            if (PointsMatch(lhs, rhs, prevL, prevR, options))
+            {
+                start = prevL;
+                continue;
+            }
+
+            var bridged = false;
+            for (var gap = 1; gap <= maxGap && start - gap > leftOffset; gap++)
+            {
+                var gapL = start - gap - 1;
+                var gapR = gapL - leftOffset + rightOffset;
+                if (gapR < 0)
+                {
+                    break;
+                }
+
+                if (PointsMatch(lhs, rhs, gapL, gapR, options))
+                {
+                    start = gapL;
+                    bridged = true;
+                    break;
+                }
+            }
+
+            if (!bridged)
+            {
+                break;
+            }
+        }
+
+        while (end + 1 < upperLimit)
+        {
+            var nextL = end + 1;
+            var nextR = nextL - leftOffset + rightOffset;
+            if (nextR >= rhs.Length)
+            {
+                break;
+            }
+
+            if (PointsMatch(lhs, rhs, nextL, nextR, options))
+            {
+                end = nextL;
+                continue;
+            }
+
+            var bridged = false;
+            for (var gap = 1; gap <= maxGap && end + gap + 1 < upperLimit; gap++)
+            {
+                var gapL = end + gap + 1;
+                var gapR = gapL - leftOffset + rightOffset;
+                if (gapR >= rhs.Length)
+                {
+                    break;
+                }
+
+                if (PointsMatch(lhs, rhs, gapL, gapR, options))
+                {
+                    end = gapL;
+                    bridged = true;
+                    break;
+                }
+            }
+
+            if (!bridged)
+            {
+                break;
+            }
+        }
+
+        return (start, end);
+    }
+
+    private static bool PointsMatch(uint[] lhs, uint[] rhs, int lhsIndex, int rhsIndex, FingerprintComparisonOptions options) =>
+        BitOperations.PopCount(lhs[lhsIndex] ^ rhs[rhsIndex]) <= options.MaxFingerprintPointDifferences;
 
     private static double MaximumRegionDuration(FingerprintComparisonMode mode, FingerprintComparisonOptions options, int fingerprintLength)
         => mode switch

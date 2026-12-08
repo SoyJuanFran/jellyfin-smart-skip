@@ -47,7 +47,11 @@ public sealed class SmartSkipSegmentProvider : IMediaSegmentProvider
         {
             var type = segment.Type.Equals("Outro", StringComparison.OrdinalIgnoreCase)
                 ? MediaSegmentType.Outro
-                : MediaSegmentType.Intro;
+                : segment.Type.Equals("Preview", StringComparison.OrdinalIgnoreCase)
+                    ? MediaSegmentType.Preview
+                    : segment.Type.Equals("Recap", StringComparison.OrdinalIgnoreCase)
+                        ? MediaSegmentType.Recap
+                        : MediaSegmentType.Intro;
             list.Add(new MediaSegmentDto
             {
                 Id = Guid.NewGuid(),

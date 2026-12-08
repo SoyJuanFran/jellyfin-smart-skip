@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.SmartSkip.FFmpeg;
 
-public sealed class FfmpegChromaprintService
+public sealed class FfmpegChromaprintService : IChromaprintFfmpeg
 {
     private readonly IMediaEncoder _mediaEncoder;
     private readonly FfmpegConcurrencyGate _gate;
@@ -45,12 +45,22 @@ public sealed class FfmpegChromaprintService
         }
     }
 
+    public Task<IReadOnlyList<BlackFrame>> DetectBlackFramesAsync(
+        string mediaPath,
+        double rangeStartSeconds,
+        double rangeEndSeconds,
+        int minimumBlackPercentage,
+        int blackFrameThreshold,
+        CancellationToken cancellationToken) =>
+        DetectBlackFramesAsync(mediaPath, rangeStartSeconds, rangeEndSeconds, minimumBlackPercentage, blackFrameThreshold, 50, cancellationToken);
+
     public async Task<IReadOnlyList<BlackFrame>> DetectBlackFramesAsync(
         string mediaPath,
         double rangeStartSeconds,
         double rangeEndSeconds,
         int minimumBlackPercentage,
         int blackFrameThreshold,
+        int blackframeAmount,
         CancellationToken cancellationToken)
     {
         var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
@@ -66,7 +76,7 @@ public sealed class FfmpegChromaprintService
 
             var ffmpeg = _mediaEncoder.EncoderPath;
             var vf = FormattableString.Invariant(
-                $"scale=320:-2,fps=2,blackframe=amount=50:threshold={blackFrameThreshold}");
+                $"scale=320:-2,fps=2,blackframe=amount={blackframeAmount}:threshold={blackFrameThreshold}");
             var args = FormattableString.Invariant(
                 $"-hide_banner -nostdin -threads 2 -loglevel info -ss {rangeStartSeconds.ToString(CultureInfo.InvariantCulture)} -i \"{mediaPath}\" -t {duration.ToString(CultureInfo.InvariantCulture)} -an -dn -sn -vf {vf} -f null -");
             var output = await RunCaptureStderrAsync(ffmpeg, args, TimeSpan.FromMinutes(10), cancellationToken).ConfigureAwait(false);

@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Jellyfin.Plugin.SmartSkip.Tests" />
+    <InternalsVisibleTo Include="SmartSkip.Cli" />
   </ItemGroup>
 
 </Project>

@@ -1,13 +1,15 @@
 # Smart Skip
 
 Jellyfin server plugin (12.4.x) that detects TV intros and end credits (chromaprint via bundled
-`jellyfin-ffmpeg`, with black-frame credits fallback), optionally publishes `Intro`/`Outro`
+`jellyfin-ffmpeg`, chapter markers, black-frame roll detection, and combined chromaprint/black-frame
+refinement), plus optional **Preview** / **Recap** from chapters. Publishes `Intro`/`Outro`
 [media segments](https://jellyfin.org/docs/general/server/media-segments), and adds a configurable
 keyboard skip in the web client.
 
 ## What it does
 
-- Analyzes each season by comparing audio fingerprints across episodes to find shared intros and credits.
+- Analyzes each season by comparing audio fingerprints across episodes to find shared intros and credits,
+  with chapter-based segments when markers are present and preview-aware outro end times.
 - Stores results per episode and can publish them as Jellyfin media segments for apps that support skip buttons.
 - Injects a small web script so you can press a key to skip only while playback is inside a detected segment.
 
@@ -20,7 +22,7 @@ keyboard skip in the web client.
 
 Open **Dashboard → Plugins → Smart Skip**:
 
-- Choose libraries, detection toggles, and FFmpeg parallelism.
+- Choose libraries, detection toggles, **Use chapter markers**, and FFmpeg parallelism.
 - **Skip key** — click the field and press the key you want (default `S`).
 - **Skip intro / credits with key** and **auto-skip** toggles (auto-skip is off by default).
 
