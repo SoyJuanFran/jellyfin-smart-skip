@@ -14,6 +14,11 @@ public sealed class CliFfmpegService : IChromaprintFfmpeg, IDisposable
 {
     private const string DefaultFfmpegPath = @"D:\Jellyfin\Server\ffmpeg.exe";
     private const string DefaultCacheRoot = @"D:\Apps\_ref\smartskip-cli-cache";
+    private const double FfmpegRealtimeFactor = 2.0;
+    private const double MinCallTimeoutSeconds = 90.0;
+    private const double MaxCallTimeoutSeconds = 360.0;
+    private const double StallWatchdogSeconds = 120.0;
+    private const double IoDrainAfterKillSeconds = 15.0;
 
     private readonly string _ffmpegPath;
     private readonly string _cacheRoot;
@@ -26,6 +31,14 @@ public sealed class CliFfmpegService : IChromaprintFfmpeg, IDisposable
         _cacheRoot = cacheRoot ?? DefaultCacheRoot;
         _fingerprintStore = fingerprintStore;
         Directory.CreateDirectory(_cacheRoot);
+    }
+
+    public static TimeSpan ComputeCallTimeout(double mediaDurationSeconds)
+    {
+        var seconds = 1.5 * Math.Max(0, mediaDurationSeconds) / FfmpegRealtimeFactor;
+        seconds = Math.Max(MinCallTimeoutSeconds, seconds);
+        seconds = Math.Min(MaxCallTimeoutSeconds, seconds);
+        return TimeSpan.FromSeconds(seconds);
     }
 
     public async Task<uint[]> FingerprintEpisodeAsync(
@@ -57,7 +70,7 @@ public sealed class CliFfmpegService : IChromaprintFfmpeg, IDisposable
 
         var args = FormattableString.Invariant(
             $"-hide_banner -nostdin -threads 2 -loglevel error -ss {startSeconds.ToString(CultureInfo.InvariantCulture)} -i \"{mediaPath}\" -t {durationSeconds.ToString(CultureInfo.InvariantCulture)} -vn -sn -dn -ac 2 -f chromaprint -fp_format raw -");
-        var bytes = await RunWithStdoutAsync(args, TimeSpan.FromMinutes(15), cancellationToken).ConfigureAwait(false);
+        var bytes = await RunWithStdoutAsync(args, durationSeconds, cancellationToken).ConfigureAwait(false);
         if (bytes.Length == 0 || bytes.Length % 4 != 0)
         {
             throw new InvalidOperationException($"chromaprint output malformed for {mediaPath}");
@@ -94,8 +107,8 @@ public sealed class CliFfmpegService : IChromaprintFfmpeg, IDisposable
             var vf = FormattableString.Invariant(
                 $"scale=320:-2,fps=2,blackframe=amount={blackframeAmount}:threshold={blackFrameThreshold}");
             var args = FormattableString.Invariant(
-                $"-hide_banner -nostdin -threads 2 -loglevel info -ss {rangeStartSeconds.ToString(CultureInfo.InvariantCulture)} -i \"{mediaPath}\" -t {duration.ToString(CultureInfo.InvariantCulture)} -an -dn -sn -vf {vf} -f null -");
-            stderr = await RunCaptureStderrAsync(args, TimeSpan.FromMinutes(10), cancellationToken).ConfigureAwait(false);
+                $"-hide_banner -nostdin -threads 2 -loglevel info -progress pipe:2 -ss {rangeStartSeconds.ToString(CultureInfo.InvariantCulture)} -i \"{mediaPath}\" -t {duration.ToString(CultureInfo.InvariantCulture)} -an -dn -sn -vf {vf} -f null -");
+            stderr = await RunCaptureStderrAsync(args, duration, cancellationToken).ConfigureAwait(false);
             await File.WriteAllTextAsync(cacheFile, stderr, cancellationToken).ConfigureAwait(false);
         }
 
@@ -132,16 +145,23 @@ public sealed class CliFfmpegService : IChromaprintFfmpeg, IDisposable
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
-    private async Task<byte[]> RunWithStdoutAsync(string arguments, TimeSpan timeout, CancellationToken cancellationToken)
+    private async Task<byte[]> RunWithStdoutAsync(string arguments, double mediaDurationSeconds, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             using var process = CreateProcess(arguments, redirectStdout: true);
             using var stdout = new MemoryStream();
-            var readStdout = process.StandardOutput.BaseStream.CopyToAsync(stdout, cancellationToken);
-            var readStderr = process.StandardError.ReadToEndAsync(cancellationToken);
-            await WaitProcessAsync(process, Task.WhenAll(readStdout, readStderr), timeout, cancellationToken).ConfigureAwait(false);
+            var activity = new IoActivityTracker();
+            var stdoutTask = PumpStreamAsync(process.StandardOutput.BaseStream, stdout, activity, cancellationToken);
+            var stderrTask = DrainStderrForLivenessAsync(process, activity, cancellationToken);
+            await RunUntilExitWithWatchdogAsync(
+                process,
+                [stdoutTask, stderrTask],
+                activity,
+                ComputeCallTimeout(mediaDurationSeconds),
+                TimeSpan.FromSeconds(StallWatchdogSeconds),
+                cancellationToken).ConfigureAwait(false);
             return stdout.ToArray();
         }
         finally
@@ -150,15 +170,23 @@ public sealed class CliFfmpegService : IChromaprintFfmpeg, IDisposable
         }
     }
 
-    private async Task<string> RunCaptureStderrAsync(string arguments, TimeSpan timeout, CancellationToken cancellationToken)
+    private async Task<string> RunCaptureStderrAsync(string arguments, double mediaDurationSeconds, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             using var process = CreateProcess(arguments, redirectStdout: false);
-            var readStderr = process.StandardError.ReadToEndAsync(cancellationToken);
-            await WaitProcessAsync(process, readStderr, timeout, cancellationToken).ConfigureAwait(false);
-            return await readStderr.ConfigureAwait(false);
+            var activity = new IoActivityTracker();
+            var stderrBuffer = new StringBuilder();
+            var stderrTask = ReadStderrToBuilderAsync(process, stderrBuffer, activity, cancellationToken);
+            await RunUntilExitWithWatchdogAsync(
+                process,
+                [stderrTask],
+                activity,
+                ComputeCallTimeout(mediaDurationSeconds),
+                TimeSpan.FromSeconds(StallWatchdogSeconds),
+                cancellationToken).ConfigureAwait(false);
+            return stderrBuffer.ToString();
         }
         finally
         {
@@ -191,29 +219,176 @@ public sealed class CliFfmpegService : IChromaprintFfmpeg, IDisposable
         return process;
     }
 
-    private static async Task WaitProcessAsync(Process process, Task ioTask, TimeSpan timeout, CancellationToken cancellationToken)
+    private static async Task RunUntilExitWithWatchdogAsync(
+        Process process,
+        IReadOnlyList<Task> ioTasks,
+        IoActivityTracker activity,
+        TimeSpan callTimeout,
+        TimeSpan stallTimeout,
+        CancellationToken cancellationToken)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        linked.CancelAfter(timeout);
+        activity.Touch();
+        var started = Environment.TickCount64;
         try
         {
-            await process.WaitForExitAsync(linked.Token).ConfigureAwait(false);
-            await ioTask.ConfigureAwait(false);
+            while (!process.HasExited)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var elapsedMs = Environment.TickCount64 - started;
+                if (elapsedMs > (long)callTimeout.TotalMilliseconds)
+                {
+                    throw new TimeoutException($"ffmpeg exceeded call timeout ({callTimeout.TotalSeconds:F0}s).");
+                }
+
+                if (activity.IdleFor(stallTimeout))
+                {
+                    throw new TimeoutException($"ffmpeg produced no output for {(int)stallTimeout.TotalSeconds}s (stall watchdog).");
+                }
+
+                await Task.Delay(500, cancellationToken).ConfigureAwait(false);
+            }
+
+            await AwaitIoTasksWithDrainTimeoutAsync(ioTasks, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await KillProcessTreeSafeAsync(process).ConfigureAwait(false);
+            await AwaitIoTasksWithDrainTimeoutAsync(ioTasks, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+        catch (Exception)
+        {
+            await KillProcessTreeSafeAsync(process).ConfigureAwait(false);
+            await AwaitIoTasksWithDrainTimeoutAsync(ioTasks, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private static async Task PumpStreamAsync(
+        Stream input,
+        Stream output,
+        IoActivityTracker activity,
+        CancellationToken cancellationToken)
+    {
+        var buffer = new byte[8192];
+        try
+        {
+            while (true)
+            {
+                var read = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                activity.Touch();
+                await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException)
         {
-            try
-            {
-                if (!process.HasExited)
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-            }
-            catch
-            {
-            }
+        }
+    }
 
-            throw;
+    private static async Task DrainStderrForLivenessAsync(
+        Process process,
+        IoActivityTracker activity,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!process.HasExited || !process.StandardError.EndOfStream)
+            {
+                var line = await process.StandardError.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                if (line is null)
+                {
+                    if (process.HasExited)
+                    {
+                        break;
+                    }
+
+                    await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                activity.Touch();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static async Task ReadStderrToBuilderAsync(
+        Process process,
+        StringBuilder destination,
+        IoActivityTracker activity,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!process.HasExited || !process.StandardError.EndOfStream)
+            {
+                var line = await process.StandardError.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                if (line is null)
+                {
+                    if (process.HasExited)
+                    {
+                        break;
+                    }
+
+                    await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                activity.Touch();
+                destination.AppendLine(line);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static async Task AwaitIoTasksWithDrainTimeoutAsync(IReadOnlyList<Task> ioTasks, CancellationToken cancellationToken)
+    {
+        var all = Task.WhenAll(ioTasks);
+        var timeout = Task.Delay(TimeSpan.FromSeconds(IoDrainAfterKillSeconds), cancellationToken);
+        await Task.WhenAny(all, timeout).ConfigureAwait(false);
+    }
+
+    private static async Task KillProcessTreeSafeAsync(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+    }
+
+    private sealed class IoActivityTracker
+    {
+        private long _lastTick = Environment.TickCount64;
+
+        public void Touch() => Interlocked.Exchange(ref _lastTick, Environment.TickCount64);
+
+        public bool IdleFor(TimeSpan stall)
+        {
+            var idleMs = Environment.TickCount64 - Interlocked.Read(ref _lastTick);
+            return idleMs > (long)stall.TotalMilliseconds;
         }
     }
 }

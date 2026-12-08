@@ -30,6 +30,8 @@ public static class Program
         string? output = null;
         string? fingerprintStore = null;
         string? seasonsFrom = null;
+        string? progress = null;
+        var fresh = false;
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--reference" && i + 1 < args.Length)
@@ -52,6 +54,14 @@ public static class Program
             {
                 seasonsFrom = args[++i];
             }
+            else if (args[i] == "--progress" && i + 1 < args.Length)
+            {
+                progress = args[++i];
+            }
+            else if (args[i] == "--fresh")
+            {
+                fresh = true;
+            }
         }
 
         if (reference is null || output is null)
@@ -63,7 +73,8 @@ public static class Program
         var store = string.IsNullOrWhiteSpace(fingerprintStore) ? null : new CliFingerprintStore(fingerprintStore);
         using var ffmpeg = new CliFfmpegService(fingerprintStore: store);
         var seasonFilter = LoadSeasonFilter(seasonsFrom);
-        return await AnalyzeCommand.RunAsync(reference, series, seasonFilter, output, ffmpeg, CancellationToken.None).ConfigureAwait(false);
+        var progressPath = string.IsNullOrWhiteSpace(progress) ? output + ".progress.json" : progress;
+        return await AnalyzeCommand.RunAsync(reference, series, seasonFilter, output, progressPath, fresh, ffmpeg, CancellationToken.None).ConfigureAwait(false);
     }
 
     private static int RunScore(string[] args)
@@ -154,7 +165,7 @@ public static class Program
 
     private static int PrintUsage()
     {
-        Console.WriteLine("SmartSkip.Cli analyze --reference <json> [--series name] [--seasons-from file] [--fingerprint-store dir] --out <json>");
+        Console.WriteLine("SmartSkip.Cli analyze --reference <json> [--series name] [--seasons-from file] [--fingerprint-store dir] [--progress path] [--fresh] --out <json>");
         Console.WriteLine("SmartSkip.Cli score --reference <json> --results <json>");
         Console.WriteLine("SmartSkip.Cli score-store --reference <json> --items-dir <smartskip/items>");
         Console.WriteLine("SmartSkip.Cli debug-credits <path> <runtime>");

@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Jellyfin.Plugin.SmartSkip\Jellyfin.Plugin.SmartSkip.csproj" />
+    <ProjectReference Include="..\tools\SmartSkip.Cli\SmartSkip.Cli.csproj" />
   </ItemGroup>
 
 </Project>
