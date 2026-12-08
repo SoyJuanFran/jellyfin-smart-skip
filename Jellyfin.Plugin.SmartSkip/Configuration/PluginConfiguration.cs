@@ -23,6 +23,7 @@ public sealed class PluginConfiguration : BasePluginConfiguration
         MaxParallelism = 1;
         SelectedLibraries = [];
         DisableScriptInjectionMiddleware = false;
+        EnforceSeasonIntroConsensus = false;
     }
 
     public string SkipKey { get; set; }
@@ -51,6 +52,11 @@ public sealed class PluginConfiguration : BasePluginConfiguration
     public int MaxParallelism { get; set; }
     public string[] SelectedLibraries { get; set; }
     public bool DisableScriptInjectionMiddleware { get; set; }
+
+    /// <summary>
+    /// When enabled, trim/reject per-episode intros that disagree with the season median intro window.
+    /// </summary>
+    public bool EnforceSeasonIntroConsensus { get; set; }
 
     public int ClampedMaxParallelism => Math.Clamp(MaxParallelism, 1, 4);
 }

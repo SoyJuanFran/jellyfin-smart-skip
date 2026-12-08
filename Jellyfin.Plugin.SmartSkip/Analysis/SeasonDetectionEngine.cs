@@ -60,13 +60,23 @@ public sealed class SeasonDetectionEngine
             }
         }
 
+        var validIntroPass1 = introPass1.Values.Where(range => range.Valid).ToList();
         var medianIntroDuration = CandidateDensityVoting.Median(
-            introPass1.Values.Where(range => range.Valid).Select(range => range.Duration).ToList());
+            validIntroPass1.Select(range => range.Duration).ToList());
+        var medianIntroStart = CandidateDensityVoting.Median(
+            validIntroPass1.Select(range => range.Start).ToList());
+        var consensusIntroDuration = medianIntroDuration > 0 ? (double?)medianIntroDuration : null;
+        var consensusIntroStart = medianIntroStart >= 0 && validIntroPass1.Count >= 3
+            ? (double?)medianIntroStart
+            : null;
+        var applyIntroConsensus = policy.EnforceSeasonIntroConsensus
+            && episodes.Count >= 3
+            && validIntroPass1.Count >= 3
+            && consensusIntroDuration is > 0;
         var medianCreditsLength = CandidateDensityVoting.Median(
             creditsPass1.Values.Where(entry => entry.Range.Valid).Select(entry => entry.Runtime - entry.Range.Start).ToList());
         var medianCreditsStart = CandidateDensityVoting.Median(
             creditsPass1.Values.Where(entry => entry.Range.Valid).Select(entry => entry.Range.Start).ToList());
-        var consensusIntroDuration = medianIntroDuration > 0 ? (double?)medianIntroDuration : null;
         var consensusCreditsStart = medianCreditsStart > 0 ? (double?)medianCreditsStart : null;
 
         foreach (var episode in episodes)
@@ -98,6 +108,22 @@ public sealed class SeasonDetectionEngine
                         introList,
                         medianIntroDuration,
                         options);
+                    if (applyIntroConsensus)
+                    {
+                        intro = SeasonCandidateConsistency.EnforceIntroConsensus(
+                            intro,
+                            introList,
+                            consensusIntroStart,
+                            consensusIntroDuration,
+                            options);
+                        intro = SeasonCandidateConsistency.TrimIntroToConsensus(
+                            intro,
+                            introList,
+                            consensusIntroStart,
+                            consensusIntroDuration,
+                            options);
+                    }
+
                     introSource = SegmentDetectionSource.Chromaprint;
                 }
                 else

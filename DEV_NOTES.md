@@ -33,14 +33,14 @@ Shared core: `SeasonDetectionEngine` (plugin and `tools/SmartSkip.Cli`).
 - **Analysis version**: stored on each `ItemAnalysisRecord`; mismatch with `AnalysisVersion.Current` triggers re-analysis on the next scheduled scan.
 - **Chapters**: Intro Skipper default regexes (configurable); credits end at next chapter or **Preview** chapter (e.g. Vinland `Avance`). Toggle: **Use chapter markers** (default on).
 - **Outro end**: capped at chromaprint/chapter match end (`OutroEndPolicy`); preview chapter only **shortens** the outro; file end only when tail ≤10 s after the capped end. No auto-extend of fingerprint end to runtime except that short tail.
-- **Intro consensus**: `TrimIntroToConsensus` / `EnforceIntroConsensus` helpers exist for false early-open intros (not wired in engine yet — needs per-season tuning without dropping Arcane/Orphan Black).
+- **Intro consensus** (optional): `EnforceSeasonIntroConsensus` in plugin config (default **off**). When on, `SeasonDetectionEngine` applies `EnforceIntroConsensus` then `TrimIntroToConsensus` after `RefineIntroSelection` for seasons with ≥3 episodes and ≥3 valid pass-1 intros. Ref7 with flag on regresses intros (67/86 found vs 84/86); credits unchanged at 104/105; harmful still 2 (Arcane S1E3 outro, INVENCIBLE S1E7 intro — end 15.8 s vs IS 10.0 not fixed).
 
 FFmpeg: chromaprint uses `-ac 2`, `-fp_format raw`, `-loglevel error`, stderr drained with stdout; black-frame scans use `-loglevel info` and stderr only. `FfmpegConcurrencyGate` applies to both paths.
 
 ## CLI harness (`tools/SmartSkip.Cli`)
 
 ```text
-dotnet run --project tools/SmartSkip.Cli -c Release -- analyze --reference D:\Apps\_ref\smartskip-reference.json [--series "Arcane"] [--seasons-from D:\Apps\_ref\bench\problem-seasons.txt] [--fingerprint-store D:\Apps\_ref\smartskip-fp-store] --out D:\Apps\_ref\bench\results.json
+dotnet run --project tools/SmartSkip.Cli -c Release -- analyze --reference D:\Apps\_ref\smartskip-reference.json [--series "Arcane"] [--seasons-from D:\Apps\_ref\bench\problem-seasons.txt] [--fingerprint-store D:\Apps\_ref\smartskip-fp-store] [--progress path] [--fresh] --out D:\Apps\_ref\bench\results.json
 dotnet run --project tools/SmartSkip.Cli -c Release -- score --reference ... --results ...
 dotnet run --project tools/SmartSkip.Cli -c Release -- score-store --reference D:\Apps\_ref\smartskip-reference-full.json --items-dir D:\Jellyfin\Data\data\smartskip\items
 ```
@@ -48,6 +48,8 @@ dotnet run --project tools/SmartSkip.Cli -c Release -- score-store --reference D
 Uses `D:\Apps\Tools\dotnet10\dotnet.exe` (net10), `D:\Jellyfin\Server\ffmpeg.exe`, one ffmpeg at a time, chromaprint cache under `D:\Apps\_ref\smartskip-cli-cache`. Plugin-format fingerprints: `{itemIdN}-intro.bin` and `{itemIdN}-credits-w{window}.bin` via `--fingerprint-store`.
 
 `score` honors reference `ignore` (e.g. skip Credits/Intro scoring for bad Intro Skipper rows). Harmful rules live in `ReferenceScoring` (shared with unit tests). Harmful episodes are listed at the end of the report.
+
+`analyze` is resumable: writes output JSON atomically after each season; `--fresh` ignores prior output; progress defaults to `<out>.progress.json` (ETA, skips, errors). Per-episode fingerprint/timeouts are logged and skipped; ffmpeg uses scaled timeouts + 120 s stall watchdog (kills process tree).
 
 ## Web client (`Web/client.js`)
 

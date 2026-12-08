@@ -15,12 +15,15 @@ public sealed class DetectionPolicy
 
     public FingerprintComparisonOptions ComparisonOptions { get; set; } = new();
 
+    public bool EnforceSeasonIntroConsensus { get; set; }
+
     public static DetectionPolicy FromConfiguration(PluginConfiguration configuration) =>
         new()
         {
             DetectIntros = configuration.DetectIntros,
             DetectCredits = configuration.DetectCredits,
             UseChapterMarkers = configuration.UseChapterMarkers,
+            EnforceSeasonIntroConsensus = configuration.EnforceSeasonIntroConsensus,
             ComparisonOptions = new FingerprintComparisonOptions(),
         };
 }
