@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "12.4.0.2",
+        "changelog": "Chapter priority for short credit markers, safer black-frame merge, analysis version 12.4.0.2.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/SoyJuanFran/jellyfin-smart-skip/releases/download/v12.4.0.2/smart-skip_12.4.0.2.zip",
+        "checksum": "TBD",
+        "timestamp": "2026-12-08T00:00:00Z"
+      },
+      {
         "version": "12.4.0.1",
         "changelog": "Initial release: intro/credits detection, media segments, configurable skip key.",
         "targetAbi": "12.4.0.0",

@@ -24,6 +24,8 @@ public enum ChapterSegmentMode
 /// </summary>
 public sealed class ChapterSegmentAnalyzer
 {
+    private const double TailCreditsChapterMinimumSeconds = 10;
+
     private const RegexOptions ChapterPatternOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
     private readonly ChapterPatternSet _patterns;
@@ -106,7 +108,10 @@ public sealed class ChapterSegmentAnalyzer
         var start = matches[0].Start;
         var previewStart = FindFirstChapterStart(chapters, durationSeconds, ChapterSegmentMode.Preview, start + 1, options);
         var end = previewStart ?? EndOfChapterAt(chapters, durationSeconds, start);
-        if (end - start < options.MinimumCreditsDuration)
+        var minimumDuration = end >= durationSeconds - 0.05
+            ? Math.Min(options.MinimumCreditsDuration, TailCreditsChapterMinimumSeconds)
+            : options.MinimumCreditsDuration;
+        if (end - start < minimumDuration)
         {
             return null;
         }
@@ -189,7 +194,13 @@ public sealed class ChapterSegmentAnalyzer
             var start = chapter.StartSeconds;
             var end = nextStart;
             var duration = end - start;
-            if (duration < minDuration || duration > maxDuration)
+            var effectiveMin = minDuration;
+            if (mode is ChapterSegmentMode.Credits && i + 1 >= count)
+            {
+                effectiveMin = Math.Min(minDuration, TailCreditsChapterMinimumSeconds);
+            }
+
+            if (duration < effectiveMin || duration > maxDuration)
             {
                 continue;
             }

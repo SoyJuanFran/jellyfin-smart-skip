@@ -202,6 +202,7 @@ public sealed class SeasonAnalysisService
                 FileSize = fileInfo.Length,
                 LastWriteTimeUtcTicks = fileInfo.LastWriteTimeUtc.Ticks,
                 AnalyzedUtc = DateTime.UtcNow,
+                AnalysisVersion = AnalysisVersion.Current,
                 Segments = segments,
             };
             _store.Save(record);
@@ -276,6 +277,7 @@ public sealed class SeasonAnalysisService
             FileSize = fileInfo.Length,
             LastWriteTimeUtcTicks = fileInfo.LastWriteTimeUtc.Ticks,
             AnalyzedUtc = DateTime.UtcNow,
+            AnalysisVersion = AnalysisVersion.Current,
             Segments = segments,
         });
         await _publisher.PublishItemAsync(movie, cancellationToken).ConfigureAwait(false);

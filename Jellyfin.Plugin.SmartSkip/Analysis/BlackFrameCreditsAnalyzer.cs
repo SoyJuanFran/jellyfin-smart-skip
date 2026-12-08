@@ -9,6 +9,8 @@ using Jellyfin.Plugin.SmartSkip.FFmpeg;
 using Jellyfin.Plugin.SmartSkip.Models;
 using Microsoft.Extensions.Logging;
 
+using static Jellyfin.Plugin.SmartSkip.Analysis.BlackLeadDensity;
+
 namespace Jellyfin.Plugin.SmartSkip.Analysis;
 
 /// <summary>
@@ -33,6 +35,31 @@ public sealed class BlackFrameCreditsAnalyzer
     }
 
     public void ResetSeasonState() => _searchStart = 0;
+
+    public async Task<double?> EstimateSustainedBlackLeadDensityAsync(
+        string mediaPath,
+        double leadStartSeconds,
+        double leadEndSeconds,
+        int minimumBlackPercentage,
+        int blackFrameThreshold,
+        CancellationToken cancellationToken)
+    {
+        if (leadEndSeconds - leadStartSeconds < 3)
+        {
+            return null;
+        }
+
+        var frames = await _ffmpeg.DetectBlackFramesAsync(
+            mediaPath,
+            leadStartSeconds,
+            leadEndSeconds,
+            minimumBlackPercentage: 0,
+            blackFrameThreshold,
+            CreditsScanBlackframeAmount,
+            cancellationToken).ConfigureAwait(false);
+
+        return ComputeSustainedDensity(frames, leadEndSeconds - leadStartSeconds, minimumBlackPercentage);
+    }
 
     public async Task<TimeRangeSeconds?> DetectCreditsAsync(
         string mediaPath,

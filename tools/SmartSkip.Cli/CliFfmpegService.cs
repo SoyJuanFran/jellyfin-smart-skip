@@ -80,7 +80,9 @@ public sealed class CliFfmpegService : IChromaprintFfmpeg, IDisposable
         }
 
         var parsed = FfmpegOutputParser.ParseBlackFrames(stderr);
-        return [.. parsed.Where(frame => frame.Percentage >= minimumBlackPercentage)];
+        return minimumBlackPercentage <= 0
+            ? parsed
+            : [.. parsed.Where(frame => frame.Percentage >= minimumBlackPercentage)];
     }
 
     public void Dispose() => _gate.Dispose();

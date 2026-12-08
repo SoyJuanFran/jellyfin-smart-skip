@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Smart Skip contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using Jellyfin.Plugin.SmartSkip.Analysis;
 using Jellyfin.Plugin.SmartSkip.Models;
 using Jellyfin.Plugin.SmartSkip.Storage;
 
@@ -24,6 +25,7 @@ public sealed class SegmentJsonStoreTests
                 FileSize = 123,
                 LastWriteTimeUtcTicks = 456,
                 AnalyzedUtc = DateTime.UtcNow,
+                AnalysisVersion = AnalysisVersion.Current,
                 Segments =
                 [
                     new StoredSegment { Type = "Intro", StartSeconds = 0, EndSeconds = 90 },

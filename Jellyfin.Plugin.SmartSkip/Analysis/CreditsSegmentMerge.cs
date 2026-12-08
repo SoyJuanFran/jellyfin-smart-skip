@@ -9,9 +9,19 @@ public static class CreditsSegmentMerge
 {
     public const double BlackBeforeToleranceSeconds = 1;
 
-    public const double MaximumBlackLeadBeforeChromaprintSeconds = 100;
+    public const double MaximumBlackLeadBeforeChromaprintSeconds = 20;
 
-    public static TimeRangeSeconds CombineChromaprintAndBlackFrame(TimeRangeSeconds chromaprint, TimeRangeSeconds blackFrame)
+    public const double MaximumUniformBlackLeadBeforeChromaprintSeconds = 100;
+
+    public const double UniformBlackLeadDensityThreshold = 0.92;
+
+    public static TimeRangeSeconds CombineChromaprintAndBlackFrame(TimeRangeSeconds chromaprint, TimeRangeSeconds blackFrame) =>
+        CombineChromaprintAndBlackFrame(chromaprint, blackFrame, blackLeadDensity: null);
+
+    public static TimeRangeSeconds CombineChromaprintAndBlackFrame(
+        TimeRangeSeconds chromaprint,
+        TimeRangeSeconds blackFrame,
+        double? blackLeadDensity)
     {
         if (!chromaprint.Valid)
         {
@@ -25,11 +35,17 @@ public static class CreditsSegmentMerge
 
         var start = chromaprint.Start;
         var blackLead = chromaprint.Start - blackFrame.Start;
+        var maxLead = MaximumBlackLeadBeforeChromaprintSeconds;
+        if (blackLeadDensity is >= UniformBlackLeadDensityThreshold)
+        {
+            maxLead = MaximumUniformBlackLeadBeforeChromaprintSeconds;
+        }
+
         if (blackLead > BlackBeforeToleranceSeconds
-            && blackLead <= MaximumBlackLeadBeforeChromaprintSeconds
+            && blackLead <= maxLead
             && blackFrame.End >= chromaprint.Start - BlackBeforeToleranceSeconds)
         {
-            start = blackFrame.Start;
+            start = Math.Max(blackFrame.Start, chromaprint.Start - maxLead);
         }
 
         var end = Math.Max(chromaprint.End, blackFrame.End);

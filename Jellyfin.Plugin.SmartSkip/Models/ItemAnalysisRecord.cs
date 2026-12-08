@@ -15,5 +15,7 @@ public sealed class ItemAnalysisRecord
 
     public DateTime AnalyzedUtc { get; set; }
 
+    public string? AnalysisVersion { get; set; }
+
     public List<StoredSegment> Segments { get; set; } = [];
 }

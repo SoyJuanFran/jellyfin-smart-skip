@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Text.Json;
+using Jellyfin.Plugin.SmartSkip.Analysis;
 using Jellyfin.Plugin.SmartSkip.Models;
 
 namespace Jellyfin.Plugin.SmartSkip.Storage;
@@ -59,7 +60,8 @@ public sealed class SegmentJsonStore
 
         return string.Equals(existing.MediaPath, mediaPath, StringComparison.OrdinalIgnoreCase)
             && existing.FileSize == fileSize
-            && existing.LastWriteTimeUtcTicks == lastWriteUtcTicks;
+            && existing.LastWriteTimeUtcTicks == lastWriteUtcTicks
+            && string.Equals(existing.AnalysisVersion, AnalysisVersion.Current, StringComparison.Ordinal);
     }
 
     public IReadOnlyList<ItemAnalysisRecord> LoadSeriesEpisodes(IEnumerable<Guid> episodeIds)

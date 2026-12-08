@@ -81,7 +81,9 @@ public sealed class FfmpegChromaprintService : IChromaprintFfmpeg
                 $"-hide_banner -nostdin -threads 2 -loglevel info -ss {rangeStartSeconds.ToString(CultureInfo.InvariantCulture)} -i \"{mediaPath}\" -t {duration.ToString(CultureInfo.InvariantCulture)} -an -dn -sn -vf {vf} -f null -");
             var output = await RunCaptureStderrAsync(ffmpeg, args, TimeSpan.FromMinutes(10), cancellationToken).ConfigureAwait(false);
             var parsed = FfmpegOutputParser.ParseBlackFrames(output);
-            return [.. parsed.Where(frame => frame.Percentage >= minimumBlackPercentage)];
+            return minimumBlackPercentage <= 0
+                ? parsed
+                : [.. parsed.Where(frame => frame.Percentage >= minimumBlackPercentage)];
         }
         finally
         {

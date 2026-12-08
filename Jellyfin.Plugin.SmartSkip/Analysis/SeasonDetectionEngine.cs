@@ -165,6 +165,7 @@ public sealed class SeasonDetectionEngine
                         credList,
                         episode.RuntimeSeconds,
                         medianCreditsLength,
+                        consensusCreditsStart,
                         options);
                 }
 
@@ -196,7 +197,31 @@ public sealed class SeasonDetectionEngine
 
                     if (chromaprintCredits.Valid && blackCredits is { Valid: true })
                     {
-                        credits = CreditsSegmentMerge.CombineChromaprintAndBlackFrame(chromaprintCredits, blackCredits);
+                        double? blackLeadDensity = null;
+                        var blackLead = chromaprintCredits.Start - blackCredits.Start;
+                        if (blackLead > CreditsSegmentMerge.MaximumBlackLeadBeforeChromaprintSeconds
+                            && blackLead <= CreditsSegmentMerge.MaximumUniformBlackLeadBeforeChromaprintSeconds)
+                        {
+                            try
+                            {
+                                blackLeadDensity = await _blackFrameCredits.EstimateSustainedBlackLeadDensityAsync(
+                                    episode.MediaPath,
+                                    blackCredits.Start,
+                                    chromaprintCredits.Start,
+                                    BlackFrameCreditsAnalyzer.DefaultBlackFrameMinimumPercentage,
+                                    BlackFrameCreditsAnalyzer.DefaultBlackFrameThreshold,
+                                    cancellationToken).ConfigureAwait(false);
+                            }
+                            catch (Exception ex)
+                            {
+                                _logger.LogDebug(ex, "Black lead density failed for {Path}", episode.MediaPath);
+                            }
+                        }
+
+                        credits = CreditsSegmentMerge.CombineChromaprintAndBlackFrame(
+                            chromaprintCredits,
+                            blackCredits,
+                            blackLeadDensity);
                         creditsSource = SegmentDetectionSource.Combined;
                         if (stats is not null)
                         {
@@ -215,8 +240,13 @@ public sealed class SeasonDetectionEngine
                     }
                     else if (blackCredits is { Valid: true })
                     {
-                        if (consensusCreditsStart is double medianStart
-                            && blackCredits.Start < medianStart - 45)
+                        var medianLength = medianCreditsLength > 0 ? (double?)medianCreditsLength : null;
+                        if (!BlackFrameOnlyCreditsFilter.IsPlausible(
+                            blackCredits,
+                            episode.RuntimeSeconds,
+                            medianLength,
+                            consensusCreditsStart,
+                            chromaprintCredits.Valid))
                         {
                             blackCredits = null;
                         }

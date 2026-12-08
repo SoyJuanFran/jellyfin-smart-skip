@@ -54,6 +54,7 @@ public sealed class SeasonCandidateConsistencyTests
             candidates,
             runtime,
             medianLength,
+            consensusStart,
             options);
 
         Assert.True(refined.Valid);
@@ -75,6 +76,7 @@ public sealed class SeasonCandidateConsistencyTests
             candidates,
             runtime,
             medianLength,
+            null,
             options);
 
         Assert.False(refined.Valid);
@@ -100,6 +102,7 @@ public sealed class SeasonCandidateConsistencyTests
             candidates,
             runtime,
             medianLength,
+            null,
             options);
 
         Assert.True(refined.Valid);

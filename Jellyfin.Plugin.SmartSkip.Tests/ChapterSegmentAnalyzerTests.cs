@@ -28,12 +28,46 @@ public sealed class ChapterSegmentAnalyzerTests
     }
 
     [Fact]
-    public void CreditsSegmentMerge_extends_start_with_black_run()
+    public void Matches_short_tail_credits_chapter()
+    {
+        var analyzer = new ChapterSegmentAnalyzer(new PluginConfiguration());
+        var chapters = new List<EpisodeChapter>
+        {
+            new() { Name = "Scene 01", StartSeconds = 0 },
+            new() { Name = "Credits", StartSeconds = 3344 },
+        };
+        var credits = analyzer.ResolveCreditsFromChapters(chapters, 3365, new FingerprintComparisonOptions());
+        Assert.NotNull(credits);
+        Assert.True(credits!.Valid);
+        Assert.Equal(3344, credits.Start);
+    }
+
+    [Fact]
+    public void CreditsSegmentMerge_extends_start_with_black_run_within_cap()
+    {
+        var chroma = new TimeRangeSeconds(100, 200);
+        var black = new TimeRangeSeconds(85, 199);
+        var merged = CreditsSegmentMerge.CombineChromaprintAndBlackFrame(chroma, black);
+        Assert.Equal(85, merged.Start, 1);
+        Assert.Equal(200, merged.End, 1);
+    }
+
+    [Fact]
+    public void CreditsSegmentMerge_does_not_extend_when_black_lead_exceeds_cap()
     {
         var chroma = new TimeRangeSeconds(2317, 2415);
         var black = new TimeRangeSeconds(2225, 2414);
         var merged = CreditsSegmentMerge.CombineChromaprintAndBlackFrame(chroma, black);
-        Assert.Equal(2225, merged.Start, 1);
+        Assert.Equal(2317, merged.Start, 1);
         Assert.Equal(2415, merged.End, 1);
+    }
+
+    [Fact]
+    public void CreditsSegmentMerge_allows_long_lead_when_density_is_uniform()
+    {
+        var chroma = new TimeRangeSeconds(2317, 2415);
+        var black = new TimeRangeSeconds(2225, 2414);
+        var merged = CreditsSegmentMerge.CombineChromaprintAndBlackFrame(chroma, black, blackLeadDensity: 0.95);
+        Assert.Equal(2225, merged.Start, 1);
     }
 }

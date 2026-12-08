@@ -9,7 +9,7 @@ keyboard skip in the web client.
 ## What it does
 
 - Analyzes each season by comparing audio fingerprints across episodes to find shared intros and credits,
-  with chapter-based segments when markers are present and preview-aware outro end times.
+  with chapter-based segments when markers are present, analysis-versioned storage (re-scan after upgrades), and preview-aware outro end times.
 - Stores results per episode and can publish them as Jellyfin media segments for apps that support skip buttons.
 - Injects a small web script so you can press a key to skip only while playback is inside a detected segment.
 

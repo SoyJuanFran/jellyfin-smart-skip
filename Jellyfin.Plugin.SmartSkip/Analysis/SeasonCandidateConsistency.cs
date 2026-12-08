@@ -9,6 +9,8 @@ public static class SeasonCandidateConsistency
 {
     private const double CreditsLengthOvershootSeconds = 45.0;
     private const double CreditsAlternateLengthToleranceSeconds = 20.0;
+    private const double CreditsLateStartMedianThresholdSeconds = 40.0;
+    private const double CreditsAlternateStartToleranceSeconds = 30.0;
     private const double IntroLengthUndershootSeconds = 20.0;
     private const double IntroAlternateDurationToleranceSeconds = 5.0;
 
@@ -18,31 +20,94 @@ public static class SeasonCandidateConsistency
         IReadOnlyList<TimeRangeSeconds> candidates,
         double episodeRuntime,
         double seasonMedianCreditsLength,
+        double? seasonMedianCreditsStart,
         FingerprintComparisonOptions options)
     {
-        if (!selected.Valid || seasonMedianCreditsLength <= 0)
+        if (!selected.Valid)
         {
             return selected;
         }
 
-        var selectedLength = episodeRuntime - selected.Start;
-        if (selectedLength <= seasonMedianCreditsLength + CreditsLengthOvershootSeconds)
+        var refined = selected;
+        if (seasonMedianCreditsLength > 0)
         {
-            return selected;
+            var selectedLength = episodeRuntime - selected.Start;
+            if (selectedLength > seasonMedianCreditsLength + CreditsLengthOvershootSeconds)
+            {
+                var alternate = TrySelectCreditsClusterNearLength(
+                    candidates,
+                    episodeRuntime,
+                    seasonMedianCreditsLength,
+                    CreditsAlternateLengthToleranceSeconds,
+                    options);
+                if (alternate.Valid)
+                {
+                    refined = alternate;
+                }
+                else if (voteCount < 3)
+                {
+                    return new TimeRangeSeconds();
+                }
+            }
         }
 
-        var alternate = TrySelectCreditsClusterNearLength(
-            candidates,
-            episodeRuntime,
-            seasonMedianCreditsLength,
-            CreditsAlternateLengthToleranceSeconds,
-            options);
-        if (alternate.Valid)
+        if (seasonMedianCreditsStart is > 0
+            && refined.Start > seasonMedianCreditsStart + CreditsLateStartMedianThresholdSeconds)
         {
-            return alternate;
+            var lateBy = refined.Start - seasonMedianCreditsStart.Value;
+            var startTolerance = Math.Max(CreditsAlternateStartToleranceSeconds, Math.Min(120, lateBy + 15));
+            var earlier = TrySelectCreditsClusterNearStart(
+                candidates,
+                seasonMedianCreditsStart.Value,
+                startTolerance,
+                options);
+            if (earlier.Valid && refined.Start - earlier.Start >= 10)
+            {
+                refined = earlier;
+            }
         }
 
-        return voteCount >= 3 ? selected : new TimeRangeSeconds();
+        return refined;
+    }
+
+    public static TimeRangeSeconds TrySelectCreditsClusterNearStart(
+        IReadOnlyList<TimeRangeSeconds> candidates,
+        double targetStartSeconds,
+        double startToleranceSeconds,
+        FingerprintComparisonOptions options)
+    {
+        var valid = candidates
+            .Where(r => r.Valid
+                && r.Duration >= options.MinimumCreditsDuration
+                && r.Duration <= options.MaximumCreditsDuration
+                && r.Start < targetStartSeconds + startToleranceSeconds)
+            .ToList();
+        if (valid.Count == 0)
+        {
+            return new TimeRangeSeconds();
+        }
+
+        TimeRangeSeconds? best = null;
+        var bestDistance = double.MaxValue;
+        foreach (var anchor in valid)
+        {
+            var neighborhood = CandidateDensityVoting.CreditsNeighborhood(valid, anchor);
+            var median = CandidateDensityVoting.MedianCreditsRange(neighborhood);
+            var distance = Math.Abs(median.Start - targetStartSeconds);
+            if (distance > startToleranceSeconds)
+            {
+                continue;
+            }
+
+            if (distance < bestDistance - 0.01
+                || (Math.Abs(distance - bestDistance) <= 0.01 && median.Start < (best?.Start ?? double.MaxValue)))
+            {
+                bestDistance = distance;
+                best = median;
+            }
+        }
+
+        return best ?? new TimeRangeSeconds();
     }
 
     public static TimeRangeSeconds RefineIntroSelection(
