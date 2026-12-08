@@ -24,6 +24,7 @@ public static class AnalyzeCommand
         string outputPath,
         string progressPath,
         bool fresh,
+        bool? enforceIntroConsensus,
         CliFfmpegService ffmpeg,
         CancellationToken cancellationToken)
     {
@@ -80,6 +81,11 @@ public static class AnalyzeCommand
         progress.SkippedEpisodes = skipped;
 
         var config = new PluginConfiguration();
+        if (enforceIntroConsensus == true)
+        {
+            config.EnforceSeasonIntroConsensus = true;
+        }
+
         var chapterAnalyzer = new ChapterSegmentAnalyzer(config);
         var blackFrames = new BlackFrameCreditsAnalyzer(ffmpeg, NullLogger<BlackFrameCreditsAnalyzer>.Instance);
         var engine = new SeasonDetectionEngine(blackFrames, chapterAnalyzer, NullLogger<SeasonDetectionEngine>.Instance);

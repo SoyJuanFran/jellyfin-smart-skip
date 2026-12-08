@@ -23,7 +23,7 @@ public sealed class PluginConfiguration : BasePluginConfiguration
         MaxParallelism = 1;
         SelectedLibraries = [];
         DisableScriptInjectionMiddleware = false;
-        EnforceSeasonIntroConsensus = false;
+        EnforceSeasonIntroConsensus = true;
     }
 
     public string SkipKey { get; set; }

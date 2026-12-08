@@ -71,8 +71,10 @@ public sealed class SeasonDetectionEngine
             : null;
         var applyIntroConsensus = policy.EnforceSeasonIntroConsensus
             && episodes.Count >= 3
-            && validIntroPass1.Count >= 3
-            && consensusIntroDuration is > 0;
+            && validIntroPass1.Count >= 3;
+        var introConsensus = applyIntroConsensus
+            ? SeasonCandidateConsistency.TryComputeIntroConsensus(validIntroPass1)
+            : null;
         var medianCreditsLength = CandidateDensityVoting.Median(
             creditsPass1.Values.Where(entry => entry.Range.Valid).Select(entry => entry.Runtime - entry.Range.Start).ToList());
         var medianCreditsStart = CandidateDensityVoting.Median(
@@ -98,7 +100,7 @@ public sealed class SeasonDetectionEngine
                 }
                 else if (introCandidates.TryGetValue(episode.ItemId, out var introList))
                 {
-                    var (introRange, _) = ChromaprintFingerprintComparer.SelectIntroCandidateWithVotes(
+                    var (introRange, introVoteCount) = ChromaprintFingerprintComparer.SelectIntroCandidateWithVotes(
                         introList,
                         options,
                         introFpCount,
@@ -108,19 +110,13 @@ public sealed class SeasonDetectionEngine
                         introList,
                         medianIntroDuration,
                         options);
-                    if (applyIntroConsensus)
+                    if (introConsensus is IntroConsensusModel consensusModel)
                     {
-                        intro = SeasonCandidateConsistency.EnforceIntroConsensus(
+                        intro = SeasonCandidateConsistency.ApplyIntroConsensus(
                             intro,
                             introList,
-                            consensusIntroStart,
-                            consensusIntroDuration,
-                            options);
-                        intro = SeasonCandidateConsistency.TrimIntroToConsensus(
-                            intro,
-                            introList,
-                            consensusIntroStart,
-                            consensusIntroDuration,
+                            consensusModel,
+                            introVoteCount,
                             options);
                     }
 

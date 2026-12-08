@@ -5,6 +5,13 @@ using Jellyfin.Plugin.SmartSkip.Models;
 
 namespace Jellyfin.Plugin.SmartSkip.Analysis;
 
+public readonly record struct IntroConsensusModel(
+    bool UseDurationOnly,
+    double MedianDuration,
+    double MedianStart,
+    int AgreeingEpisodeCount,
+    int ConsensusVoteCount);
+
 public static class SeasonCandidateConsistency
 {
     private const double CreditsLengthOvershootSeconds = 45.0;
@@ -13,9 +20,10 @@ public static class SeasonCandidateConsistency
     private const double CreditsAlternateStartToleranceSeconds = 30.0;
     private const double IntroLengthUndershootSeconds = 20.0;
     private const double IntroAlternateDurationToleranceSeconds = 5.0;
-    private const double IntroConsensusStartSlackSeconds = 45.0;
-    private const double IntroConsensusEndOvershootSeconds = 5.0;
-    private const double IntroConsensusOverlapSlackSeconds = 15.0;
+    private const double IntroConsensusAgreementSeconds = 3.0;
+    private const double IntroConsensusStartSpreadForDurationOnlySeconds = 6.0;
+    private const double IntroConsensusEndTrimOvershootSeconds = 5.0;
+    private const double IntroConsensusMaxDurationMultiplier = 1.4;
 
     public static TimeRangeSeconds RefineCreditsSelection(
         TimeRangeSeconds selected,
@@ -113,42 +121,117 @@ public static class SeasonCandidateConsistency
         return best ?? new TimeRangeSeconds();
     }
 
+    public static IntroConsensusModel? TryComputeIntroConsensus(IReadOnlyList<TimeRangeSeconds> pass1Intros)
+    {
+        var valid = pass1Intros.Where(range => range.Valid).ToList();
+        if (valid.Count < 3)
+        {
+            return null;
+        }
+
+        List<TimeRangeSeconds> bestDurationCluster = [];
+        var bestDurationCount = 0;
+        foreach (var anchor in valid)
+        {
+            var cluster = valid
+                .Where(range => Math.Abs(range.Duration - anchor.Duration) <= IntroConsensusAgreementSeconds)
+                .ToList();
+            if (cluster.Count > bestDurationCount)
+            {
+                bestDurationCount = cluster.Count;
+                bestDurationCluster = cluster;
+            }
+        }
+
+        if (bestDurationCount < 3)
+        {
+            return null;
+        }
+
+        var medianDuration = CandidateDensityVoting.Median(bestDurationCluster.Select(range => range.Duration).ToList());
+        if (medianDuration <= 0)
+        {
+            return null;
+        }
+
+        var starts = bestDurationCluster.Select(range => range.Start).ToList();
+        var startSpread = starts.Max() - starts.Min();
+        var useDurationOnly = startSpread > IntroConsensusStartSpreadForDurationOnlySeconds;
+        var medianStart = CandidateDensityVoting.Median(starts);
+        var consensusVotes = bestDurationCount;
+
+        if (!useDurationOnly)
+        {
+            var consensusEnd = medianStart + medianDuration;
+            var positionCluster = bestDurationCluster
+                .Where(range =>
+                    Math.Abs(range.Start - medianStart) <= IntroConsensusAgreementSeconds
+                    && range.End >= consensusEnd - IntroConsensusAgreementSeconds
+                    && range.End <= consensusEnd + IntroConsensusAgreementSeconds)
+                .ToList();
+            if (positionCluster.Count >= 3)
+            {
+                medianStart = CandidateDensityVoting.Median(positionCluster.Select(range => range.Start).ToList());
+                medianDuration = CandidateDensityVoting.Median(positionCluster.Select(range => range.Duration).ToList());
+                consensusVotes = positionCluster.Count;
+            }
+            else
+            {
+                useDurationOnly = true;
+            }
+        }
+
+        return new IntroConsensusModel(
+            useDurationOnly,
+            medianDuration,
+            medianStart,
+            bestDurationCount,
+            consensusVotes);
+    }
+
+    public static TimeRangeSeconds ApplyIntroConsensus(
+        TimeRangeSeconds intro,
+        IReadOnlyList<TimeRangeSeconds> candidates,
+        IntroConsensusModel consensus,
+        int selectedVoteCount,
+        FingerprintComparisonOptions options)
+    {
+        if (!intro.Valid || consensus.MedianDuration <= 0)
+        {
+            return intro;
+        }
+
+        if (IntroMatchesConsensus(intro, consensus))
+        {
+            return TrimIntroOvershoots(intro, consensus);
+        }
+
+        if (consensus.AgreeingEpisodeCount < 3)
+        {
+            return intro;
+        }
+
+        var alternate = FindCandidateMatchingConsensus(candidates, consensus, options);
+        if (alternate.Valid)
+        {
+            return TrimIntroOvershoots(alternate, consensus);
+        }
+
+        if (selectedVoteCount < consensus.ConsensusVoteCount)
+        {
+            return new TimeRangeSeconds();
+        }
+
+        return intro;
+    }
+
     public static TimeRangeSeconds TrimIntroToConsensus(
         TimeRangeSeconds intro,
         IReadOnlyList<TimeRangeSeconds> candidates,
         double? seasonMedianIntroStart,
         double? seasonMedianIntroDuration,
-        FingerprintComparisonOptions options)
-    {
-        if (!intro.Valid
-            || seasonMedianIntroStart is not double medianStart
-            || seasonMedianIntroDuration is not double medianDuration
-            || medianDuration <= 0)
-        {
-            return intro;
-        }
-
-        if (intro.End <= medianStart && intro.Start < medianStart - IntroConsensusStartSlackSeconds)
-        {
-            var alternate = TrySelectIntroClusterNearDuration(
-                candidates,
-                medianDuration,
-                IntroAlternateDurationToleranceSeconds,
-                options);
-            if (alternate.Valid && alternate.End > medianStart)
-            {
-                intro = alternate;
-            }
-            else
-            {
-                return new TimeRangeSeconds();
-            }
-        }
-
-        var consensusEnd = medianStart + medianDuration;
-        var end = Math.Min(intro.End, consensusEnd + IntroConsensusEndOvershootSeconds);
-        return end <= intro.Start ? new TimeRangeSeconds() : new TimeRangeSeconds(intro.Start, end);
-    }
+        FingerprintComparisonOptions options) =>
+        intro;
 
     public static TimeRangeSeconds EnforceIntroConsensus(
         TimeRangeSeconds intro,
@@ -165,37 +248,85 @@ public static class SeasonCandidateConsistency
             return intro;
         }
 
-        var consensusEnd = medianStart + medianDuration;
-        if (intro.End < medianStart - IntroConsensusOverlapSlackSeconds)
+        var model = new IntroConsensusModel(false, medianDuration, medianStart, 3, 3);
+        var votes = CandidateDensityVoting.CountIntroVotes(
+            candidates.Where(range => range.Valid).ToList(),
+            intro);
+        return ApplyIntroConsensus(intro, candidates, model, votes, options);
+    }
+
+    private static bool IntroMatchesConsensus(TimeRangeSeconds intro, IntroConsensusModel consensus)
+    {
+        if (consensus.UseDurationOnly)
         {
-            var alternate = TrySelectIntroClusterNearDuration(
-                candidates,
-                medianDuration,
-                IntroAlternateDurationToleranceSeconds,
-                options);
-            if (alternate.Valid && alternate.End >= medianStart - IntroConsensusOverlapSlackSeconds)
+            return Math.Abs(intro.Duration - consensus.MedianDuration) <= IntroConsensusAgreementSeconds;
+        }
+
+        var windowEnd = consensus.MedianStart + consensus.MedianDuration;
+        return intro.End > consensus.MedianStart - IntroConsensusAgreementSeconds
+            && intro.Start < windowEnd + IntroConsensusAgreementSeconds;
+    }
+
+    private static TimeRangeSeconds TrimIntroOvershoots(TimeRangeSeconds intro, IntroConsensusModel consensus)
+    {
+        if (!intro.Valid)
+        {
+            return intro;
+        }
+
+        var start = intro.Start;
+        var end = intro.End;
+        if (!consensus.UseDurationOnly
+            && Math.Abs(start - consensus.MedianStart) <= IntroConsensusAgreementSeconds)
+        {
+            var consensusEnd = consensus.MedianStart + consensus.MedianDuration;
+            if (end > consensusEnd + IntroConsensusEndTrimOvershootSeconds)
             {
-                intro = alternate;
-            }
-            else
-            {
-                return new TimeRangeSeconds();
+                end = consensusEnd + IntroConsensusEndTrimOvershootSeconds;
             }
         }
 
-        if (intro.Start < medianStart - IntroConsensusStartSlackSeconds
-            && intro.End < medianStart + IntroConsensusOverlapSlackSeconds)
+        if (end - start > consensus.MedianDuration * IntroConsensusMaxDurationMultiplier)
+        {
+            end = start + consensus.MedianDuration;
+        }
+
+        return end > start ? new TimeRangeSeconds(start, end) : intro;
+    }
+
+    private static TimeRangeSeconds FindCandidateMatchingConsensus(
+        IReadOnlyList<TimeRangeSeconds> candidates,
+        IntroConsensusModel consensus,
+        FingerprintComparisonOptions options)
+    {
+        var valid = candidates
+            .Where(range => range.Valid
+                && range.Duration >= options.MinimumIntroDuration
+                && range.Duration <= options.MaximumIntroDuration)
+            .ToList();
+        if (valid.Count == 0)
         {
             return new TimeRangeSeconds();
         }
 
-        var end = Math.Min(intro.End, consensusEnd + IntroConsensusEndOvershootSeconds);
-        if (end <= intro.Start)
+        TimeRangeSeconds? best = null;
+        var bestVotes = -1;
+        foreach (var candidate in valid)
         {
-            return new TimeRangeSeconds();
+            if (!IntroMatchesConsensus(candidate, consensus))
+            {
+                continue;
+            }
+
+            var votes = CandidateDensityVoting.CountIntroVotes(valid, candidate);
+            if (votes > bestVotes)
+            {
+                bestVotes = votes;
+                best = candidate;
+            }
         }
 
-        return new TimeRangeSeconds(intro.Start, end);
+        return best ?? new TimeRangeSeconds();
     }
 
     public static TimeRangeSeconds RefineIntroSelection(

@@ -33,14 +33,14 @@ Shared core: `SeasonDetectionEngine` (plugin and `tools/SmartSkip.Cli`).
 - **Analysis version**: stored on each `ItemAnalysisRecord`; mismatch with `AnalysisVersion.Current` triggers re-analysis on the next scheduled scan.
 - **Chapters**: Intro Skipper default regexes (configurable); credits end at next chapter or **Preview** chapter (e.g. Vinland `Avance`). Toggle: **Use chapter markers** (default on).
 - **Outro end**: capped at chromaprint/chapter match end (`OutroEndPolicy`); preview chapter only **shortens** the outro; file end only when tail ≤10 s after the capped end. No auto-extend of fingerprint end to runtime except that short tail.
-- **Intro consensus** (optional): `EnforceSeasonIntroConsensus` in plugin config (default **off**). When on, `SeasonDetectionEngine` applies `EnforceIntroConsensus` then `TrimIntroToConsensus` after `RefineIntroSelection` for seasons with ≥3 episodes and ≥3 valid pass-1 intros. Ref7 with flag on regresses intros (67/86 found vs 84/86); credits unchanged at 104/105; harmful still 2 (Arcane S1E3 outro, INVENCIBLE S1E7 intro — end 15.8 s vs IS 10.0 not fixed).
+- **Intro consensus**: `EnforceSeasonIntroConsensus` in plugin config (default **on**). After `RefineIntroSelection`, `TryComputeIntroConsensus` + `ApplyIntroConsensus` run when the season has ≥3 pass-1 intros. Consensus uses a shared start+end cluster when ≥3 episodes align within ±3 s; otherwise **duration-only** (Arcane / Orphan Black–style variable offsets, constant length). Only clear outliers are changed: replace with a fingerprint candidate matching consensus when weak votes; trim end when start matches but end exceeds consensus+5 s; trim when duration > 1.4× consensus. Intros that already match consensus (overlap or duration) are kept. CLI: `analyze … --enforce-intro-consensus`. Ref7 with consensus on: **84/86** intros (≤2 s: **83**), **104/105** credits, harmful **2** (same as consensus off).
 
 FFmpeg: chromaprint uses `-ac 2`, `-fp_format raw`, `-loglevel error`, stderr drained with stdout; black-frame scans use `-loglevel info` and stderr only. `FfmpegConcurrencyGate` applies to both paths.
 
 ## CLI harness (`tools/SmartSkip.Cli`)
 
 ```text
-dotnet run --project tools/SmartSkip.Cli -c Release -- analyze --reference D:\Apps\_ref\smartskip-reference.json [--series "Arcane"] [--seasons-from D:\Apps\_ref\bench\problem-seasons.txt] [--fingerprint-store D:\Apps\_ref\smartskip-fp-store] [--progress path] [--fresh] --out D:\Apps\_ref\bench\results.json
+dotnet run --project tools/SmartSkip.Cli -c Release -- analyze --reference D:\Apps\_ref\smartskip-reference.json [--series "Arcane"] [--seasons-from D:\Apps\_ref\bench\problem-seasons.txt] [--fingerprint-store D:\Apps\_ref\smartskip-fp-store] [--progress path] [--fresh] [--enforce-intro-consensus] --out D:\Apps\_ref\bench\results.json
 dotnet run --project tools/SmartSkip.Cli -c Release -- score --reference ... --results ...
 dotnet run --project tools/SmartSkip.Cli -c Release -- score-store --reference D:\Apps\_ref\smartskip-reference-full.json --items-dir D:\Jellyfin\Data\data\smartskip\items
 ```

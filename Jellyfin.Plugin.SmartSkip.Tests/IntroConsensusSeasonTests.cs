@@ -18,15 +18,16 @@ public sealed class IntroConsensusSeasonTests
         var typical = new TimeRangeSeconds(203, 303);
         var candidates = new[] { outlier, typical, new TimeRangeSeconds(205, 305), new TimeRangeSeconds(200, 300) };
 
-        var enforced = SeasonCandidateConsistency.EnforceIntroConsensus(
+        var model = new IntroConsensusModel(false, medianDuration, medianStart, 3, 3);
+        var enforced = SeasonCandidateConsistency.ApplyIntroConsensus(
             outlier,
             candidates,
-            medianStart,
-            medianDuration,
+            model,
+            selectedVoteCount: 1,
             options);
 
         Assert.True(enforced.Valid);
-        Assert.InRange(enforced.Start, medianStart - 45, medianStart + 10);
+        Assert.InRange(enforced.Start, medianStart - 3, medianStart + 10);
         Assert.InRange(enforced.Duration, medianDuration - 10, medianDuration + 10);
     }
 
@@ -39,21 +40,42 @@ public sealed class IntroConsensusSeasonTests
         var typical = new TimeRangeSeconds(203, 303);
         var candidates = new[] { typical, new TimeRangeSeconds(205, 308) };
 
-        var enforced = SeasonCandidateConsistency.EnforceIntroConsensus(
+        var model = new IntroConsensusModel(false, medianDuration, medianStart, 3, 3);
+        var trimmed = SeasonCandidateConsistency.ApplyIntroConsensus(
             typical,
             candidates,
-            medianStart,
-            medianDuration,
-            options);
-        var trimmed = SeasonCandidateConsistency.TrimIntroToConsensus(
-            enforced,
-            candidates,
-            medianStart,
-            medianDuration,
+            model,
+            selectedVoteCount: 3,
             options);
 
         Assert.True(trimmed.Valid);
         Assert.InRange(trimmed.End, 303, 308);
+    }
+
+    [Fact]
+    public void Duration_only_consensus_preserves_intros_at_different_starts()
+    {
+        var options = new FingerprintComparisonOptions();
+        var pass1 = new[]
+        {
+            new TimeRangeSeconds(165, 228),
+            new TimeRangeSeconds(213, 276),
+            new TimeRangeSeconds(115, 178),
+        };
+        var model = SeasonCandidateConsistency.TryComputeIntroConsensus(pass1);
+        Assert.NotNull(model);
+        Assert.True(model.Value.UseDurationOnly);
+
+        var kept = SeasonCandidateConsistency.ApplyIntroConsensus(
+            new TimeRangeSeconds(115, 178),
+            pass1,
+            model!.Value,
+            selectedVoteCount: 2,
+            options);
+
+        Assert.True(kept.Valid);
+        Assert.InRange(kept.Start, 114, 116);
+        Assert.InRange(kept.End, 177, 179);
     }
 
     [Fact]
@@ -66,22 +88,23 @@ public sealed class IntroConsensusSeasonTests
         var aligned = new TimeRangeSeconds(104, 159);
         var candidates = new[] { outlier, aligned, new TimeRangeSeconds(105, 158), new TimeRangeSeconds(0, 54) };
 
-        var enforced = SeasonCandidateConsistency.EnforceIntroConsensus(
+        var model = new IntroConsensusModel(false, medianDuration, medianStart, 3, 3);
+        var enforced = SeasonCandidateConsistency.ApplyIntroConsensus(
             outlier,
             candidates,
-            medianStart,
-            medianDuration,
+            model,
+            selectedVoteCount: 1,
             options);
 
         Assert.True(enforced.Valid);
-        Assert.True(enforced.End >= medianStart - 15);
+        Assert.True(enforced.End >= medianStart - 3);
         Assert.InRange(enforced.End, medianStart + medianDuration - 5, medianStart + medianDuration + 5);
         var shortOpen = new TimeRangeSeconds(104, 159);
-        var kept = SeasonCandidateConsistency.TrimIntroToConsensus(
+        var kept = SeasonCandidateConsistency.ApplyIntroConsensus(
             shortOpen,
             candidates,
-            medianStart,
-            medianDuration,
+            model,
+            selectedVoteCount: 3,
             options);
         Assert.True(kept.Valid);
         Assert.InRange(kept.End, 159, 165);
