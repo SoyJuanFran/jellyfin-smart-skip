@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Text.Json;
+using Jellyfin.Plugin.SmartSkip.Analysis;
 
 namespace SmartSkip.Cli;
 
@@ -11,23 +12,26 @@ public static class ScoreCommand
     {
         var reference = JsonSerializer.Deserialize<List<ReferenceEpisode>>(File.ReadAllText(referencePath)) ?? [];
         var results = JsonSerializer.Deserialize<List<AnalysisEpisodeResult>>(File.ReadAllText(resultsPath)) ?? [];
-        var resultsById = results.ToDictionary(result => result.ItemId, StringComparer.OrdinalIgnoreCase);
+        var resultsById = results
+            .GroupBy(result => ReferenceItemId.Normalize(result.ItemId), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.Last(), StringComparer.OrdinalIgnoreCase);
 
         var seriesGroups = reference.GroupBy(episode => episode.Series, StringComparer.OrdinalIgnoreCase).OrderBy(group => group.Key);
         var totals = new ScoreBucket();
+        var harmfulEpisodes = new List<string>();
 
         foreach (var seriesGroup in seriesGroups)
         {
             var bucket = new ScoreBucket();
             foreach (var episode in seriesGroup)
             {
-                if (!resultsById.TryGetValue(episode.ItemId, out var ours))
+                if (!resultsById.TryGetValue(ReferenceItemId.Normalize(episode.ItemId), out var ours))
                 {
                     continue;
                 }
 
-                ScoreIntro(episode, ours, bucket);
-                ScoreCredits(episode, ours, bucket);
+                ScoreIntro(episode, ours, bucket, harmfulEpisodes);
+                ScoreCredits(episode, ours, bucket, harmfulEpisodes);
             }
 
             PrintRow(seriesGroup.Key, bucket);
@@ -36,11 +40,32 @@ public static class ScoreCommand
 
         Console.WriteLine();
         PrintRow("TOTAL", totals);
+        if (harmfulEpisodes.Count > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Harmful episodes:");
+            foreach (var line in harmfulEpisodes.OrderBy(line => line, StringComparer.OrdinalIgnoreCase))
+            {
+                Console.WriteLine("  " + line);
+            }
+        }
+
         return 0;
     }
 
-    private static void ScoreIntro(ReferenceEpisode reference, AnalysisEpisodeResult ours, ScoreBucket bucket)
+    private static bool ShouldIgnore(ReferenceEpisode reference, string segmentType) =>
+        reference.Ignore.Any(
+            ignored => ignored.Equals(segmentType, StringComparison.OrdinalIgnoreCase)
+                || (segmentType.Equals("Outro", StringComparison.OrdinalIgnoreCase)
+                    && ignored.Equals("Credits", StringComparison.OrdinalIgnoreCase)));
+
+    private static void ScoreIntro(ReferenceEpisode reference, AnalysisEpisodeResult ours, ScoreBucket bucket, List<string> harmfulEpisodes)
     {
+        if (ShouldIgnore(reference, "Intro"))
+        {
+            return;
+        }
+
         var isIntro = reference.IntroSkipper.FirstOrDefault(segment => segment.Type.Equals("Intro", StringComparison.OrdinalIgnoreCase));
         var ourIntro = ours.Segments.FirstOrDefault(segment => segment.Type.Equals("Intro", StringComparison.OrdinalIgnoreCase));
         if (isIntro is null)
@@ -75,18 +100,24 @@ public static class ScoreCommand
             bucket.IntroBeyond5++;
         }
 
-        var outside = Math.Max(0, ourIntro.Start - isIntro.Start) + Math.Max(0, ourIntro.End - isIntro.End);
-        var insideShortfall = Math.Max(0, isIntro.Start - ourIntro.Start) + Math.Max(0, isIntro.End - ourIntro.End);
-        if (outside > 10 || insideShortfall > 10)
+        if (ReferenceScoring.IsHarmfulIntro(ourIntro.Start, ourIntro.End, isIntro.Start, isIntro.End))
         {
             bucket.Harmful++;
+            harmfulEpisodes.Add($"{reference.Series} S{reference.Season}E{reference.Episode} intro");
         }
     }
 
-    private static void ScoreCredits(ReferenceEpisode reference, AnalysisEpisodeResult ours, ScoreBucket bucket)
+    private static void ScoreCredits(ReferenceEpisode reference, AnalysisEpisodeResult ours, ScoreBucket bucket, List<string> harmfulEpisodes)
     {
+        if (ShouldIgnore(reference, "Credits"))
+        {
+            return;
+        }
+
         var isCredits = reference.IntroSkipper.FirstOrDefault(segment => segment.Type.Equals("Credits", StringComparison.OrdinalIgnoreCase));
         var ourOutro = ours.Segments.FirstOrDefault(segment => segment.Type.Equals("Outro", StringComparison.OrdinalIgnoreCase));
+        var isPreview = reference.IntroSkipper.FirstOrDefault(segment => segment.Type.Equals("Preview", StringComparison.OrdinalIgnoreCase));
+        var ourPreview = ours.Segments.FirstOrDefault(segment => segment.Type.Equals("Preview", StringComparison.OrdinalIgnoreCase));
         if (isCredits is null)
         {
             if (ourOutro is not null)
@@ -133,16 +164,27 @@ public static class ScoreCommand
             bucket.CreditsEndBeyond5++;
         }
 
-        if (ourOutro.Start < isCredits.Start - 10)
+        var runtime = reference.Runtime > 0 ? reference.Runtime : ours.Runtime;
+        if (ReferenceScoring.IsHarmfulOutro(
+            ourOutro.Start,
+            ourOutro.End,
+            isCredits.Start,
+            isCredits.End,
+            ourPreview?.Start,
+            isPreview?.Start,
+            runtime > 0 ? runtime : ourOutro.End + 60))
         {
             bucket.Harmful++;
+            harmfulEpisodes.Add($"{reference.Series} S{reference.Season}E{reference.Episode} outro");
         }
     }
 
     private static void PrintRow(string label, ScoreBucket bucket)
     {
+        var introWithin5Total = bucket.IntroWithin2 + bucket.IntroWithin5;
+        var creditsStartWithin5Total = bucket.CreditsStartWithin2 + bucket.CreditsStartWithin5;
         Console.WriteLine(
-            $"{label,-22} Intro {bucket.IntroFound}/{bucket.IntroTotalIs} (≤2 {bucket.IntroWithin2}, ≤5 {bucket.IntroWithin5}, >5 {bucket.IntroBeyond5}, miss {bucket.IntroMissing}, extra {bucket.IntroExtra}) | Credits start {bucket.CreditsFound}/{bucket.CreditsTotalIs} (≤2 {bucket.CreditsStartWithin2}, ≤5 {bucket.CreditsStartWithin5}, >5 {bucket.CreditsStartBeyond5}, miss {bucket.CreditsMissing}, extra {bucket.CreditsExtra}) | Outro end (≤2 {bucket.CreditsEndWithin2}, ≤5 {bucket.CreditsEndWithin5}, >5 {bucket.CreditsEndBeyond5}) | harmful {bucket.Harmful}");
+            $"{label,-28} Intro {bucket.IntroFound}/{bucket.IntroTotalIs} (≤2 {bucket.IntroWithin2}, ≤5 {introWithin5Total}, >5 {bucket.IntroBeyond5}, miss {bucket.IntroMissing}, extra {bucket.IntroExtra}) | Credits {bucket.CreditsFound}/{bucket.CreditsTotalIs} (≤2 {bucket.CreditsStartWithin2}, ≤5 {creditsStartWithin5Total}, >5 {bucket.CreditsStartBeyond5}, miss {bucket.CreditsMissing}, extra {bucket.CreditsExtra}) | Outro end (≤2 {bucket.CreditsEndWithin2}, ≤5 {bucket.CreditsEndWithin2 + bucket.CreditsEndWithin5}, >5 {bucket.CreditsEndBeyond5}) | harmful {bucket.Harmful}");
     }
 
     private sealed class ScoreBucket

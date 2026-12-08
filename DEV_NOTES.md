@@ -32,18 +32,22 @@ Shared core: `SeasonDetectionEngine` (plugin and `tools/SmartSkip.Cli`).
 - **Black-frame-only outros**: plausibility filter (tail position, season median, max 4 min, ≥75 s unless in the last 2% of runtime).
 - **Analysis version**: stored on each `ItemAnalysisRecord`; mismatch with `AnalysisVersion.Current` triggers re-analysis on the next scheduled scan.
 - **Chapters**: Intro Skipper default regexes (configurable); credits end at next chapter or **Preview** chapter (e.g. Vinland `Avance`). Toggle: **Use chapter markers** (default on).
-- **Outro end**: preview chapter start; else chromaprint end when a post-credits scene remains; else file end (client still uses the 3 s rule for “next episode”).
+- **Outro end**: capped at chromaprint/chapter match end (`OutroEndPolicy`); preview chapter only **shortens** the outro; file end only when tail ≤10 s after the capped end. No auto-extend of fingerprint end to runtime except that short tail.
+- **Intro consensus**: `TrimIntroToConsensus` / `EnforceIntroConsensus` helpers exist for false early-open intros (not wired in engine yet — needs per-season tuning without dropping Arcane/Orphan Black).
 
 FFmpeg: chromaprint uses `-ac 2`, `-fp_format raw`, `-loglevel error`, stderr drained with stdout; black-frame scans use `-loglevel info` and stderr only. `FfmpegConcurrencyGate` applies to both paths.
 
 ## CLI harness (`tools/SmartSkip.Cli`)
 
 ```text
-dotnet run --project tools/SmartSkip.Cli -- analyze --reference D:\Apps\_ref\smartskip-reference.json [--series "Arcane"] --out D:\Apps\_ref\smartskip-cli-results.json
-dotnet run --project tools/SmartSkip.Cli -- score --reference ... --results ...
+dotnet run --project tools/SmartSkip.Cli -c Release -- analyze --reference D:\Apps\_ref\smartskip-reference.json [--series "Arcane"] [--seasons-from D:\Apps\_ref\bench\problem-seasons.txt] [--fingerprint-store D:\Apps\_ref\smartskip-fp-store] --out D:\Apps\_ref\bench\results.json
+dotnet run --project tools/SmartSkip.Cli -c Release -- score --reference ... --results ...
+dotnet run --project tools/SmartSkip.Cli -c Release -- score-store --reference D:\Apps\_ref\smartskip-reference-full.json --items-dir D:\Jellyfin\Data\data\smartskip\items
 ```
 
-Uses `D:\Jellyfin\Server\ffmpeg.exe`, one process at a time, cache under `D:\Apps\_ref\smartskip-cli-cache`.
+Uses `D:\Apps\Tools\dotnet10\dotnet.exe` (net10), `D:\Jellyfin\Server\ffmpeg.exe`, one ffmpeg at a time, chromaprint cache under `D:\Apps\_ref\smartskip-cli-cache`. Plugin-format fingerprints: `{itemIdN}-intro.bin` and `{itemIdN}-credits-w{window}.bin` via `--fingerprint-store`.
+
+`score` honors reference `ignore` (e.g. skip Credits/Intro scoring for bad Intro Skipper rows). Harmful rules live in `ReferenceScoring` (shared with unit tests). Harmful episodes are listed at the end of the report.
 
 ## Web client (`Web/client.js`)
 
@@ -88,3 +92,21 @@ Latest run (`smartskip-cli-results.json`, plugin **12.4.0.2**):
 - **Chainsaw Man S1E9:** Intro Skipper credits via KeyframeVisuals (~26 s); no matching chromaprint/chapter/black signal without a dedicated keyframe path.
 - **Arcane credits start >5 s:** S1E3 (~6 s, black-frame alignment), S1E6 (~14 s late), S2E3 (~94 s late — chromaprint match begins late in the ED; earlier black roll would overshoot Intro Skipper). Late outros are not scored as harmful.
 - **Orphan Black S1E10 outro end:** ~13 s short vs file end (harmless).
+
+### Full-library bench (2026-12-08, plugin still **12.4.0.2** in production JSON)
+
+`score-store` on `smartskip-reference-full.json` + `D:\Jellyfin\Data\data\smartskip\items` (read-only), new `ReferenceScoring` harmful rules:
+
+| | Intros found/IS | ≤5 s start | Credits found/IS | ≤5 s start | Harmful |
+|--|-----------------|------------|------------------|------------|---------|
+| Production baseline | 1080/1119 | 1062 | 828/866 | 808 | 34 |
+
+CLI re-analyze of `smartskip-reference.json` with `--fingerprint-store D:\Apps\_ref\smartskip-fp-store` and **this branch** (outro cap + scoring; rebuild CLI after plugin changes):
+
+| | Intros | ≤5 s | Credits | ≤5 s | Harmful |
+|--|--------|------|---------|------|---------|
+| 7-series harness | 84/86 | 83 | 104/105 | 101 | 2 (Arcane S1E3 outro, INVENCIBLE S1E7 intro per new scorer) |
+
+Unit tests: **45** passing (`dotnet test -c Release` with `D:\Apps\Tools\dotnet10\dotnet.exe`).
+
+**Still open:** credits recall (Shippuden, One Piece S28, HotD, Kimetsu), Sailor Moon intro start +2–5 s, INVENCIBLE/El caballero short intros, drive production harmful 34 → 0 after plugin redeploy (not done in this pass).

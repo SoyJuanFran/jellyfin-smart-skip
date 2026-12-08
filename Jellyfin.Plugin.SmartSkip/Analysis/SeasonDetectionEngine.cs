@@ -289,12 +289,13 @@ public sealed class SeasonDetectionEngine
                             ChapterSegmentMode.Preview,
                             credits.Start + 1,
                             options);
+                    var combinedBeforeClamp = credits;
+                    var matchedEnd = OutroEndPolicy.ResolveMatchedCreditsEnd(
+                        chromaprintCredits,
+                        chapterCredits,
+                        combinedBeforeClamp);
                     credits = CreditsSegmentMerge.ClipOutroEndAtPreview(credits, previewStart, episode.RuntimeSeconds);
-
-                    if (episode.RuntimeSeconds - credits.End <= CreditsAnalysisConstants.PostCreditsSceneThresholdSeconds)
-                    {
-                        credits = new TimeRangeSeconds(credits.Start, episode.RuntimeSeconds);
-                    }
+                    credits = OutroEndPolicy.Apply(credits, matchedEnd, previewStart, episode.RuntimeSeconds);
 
                     segments.Add(new DetectionSegmentResult
                     {

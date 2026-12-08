@@ -38,11 +38,11 @@ public static class CreditsFingerprintTiming
         }
 
         var end = creditsWindowStartSeconds + windowRelative.End;
-        if (episodeRuntimeSeconds - end > CreditsAnalysisConstants.PostCreditsSceneThresholdSeconds)
+        if (end > episodeRuntimeSeconds)
         {
-            return new TimeRangeSeconds(start, end);
+            end = episodeRuntimeSeconds;
         }
 
-        return new TimeRangeSeconds(start, episodeRuntimeSeconds);
+        return new TimeRangeSeconds(start, end);
     }
 }

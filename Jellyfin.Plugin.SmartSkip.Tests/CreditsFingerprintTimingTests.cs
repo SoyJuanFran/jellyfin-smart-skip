@@ -20,14 +20,14 @@ public sealed class CreditsFingerprintTimingTests
     }
 
     [Fact]
-    public void ToAbsoluteCreditsRange_extends_to_runtime_when_tail_is_short()
+    public void ToAbsoluteCreditsRange_keeps_match_end_when_tail_is_short()
     {
         var windowStart = 3300.0;
         var relative = new TimeRangeSeconds(12.5, 298.0);
         var absolute = CreditsFingerprintTiming.ToAbsoluteCreditsRange(windowStart, relative, 3600.0);
         Assert.True(absolute.Valid);
         Assert.Equal(3312.5, absolute.Start, 3);
-        Assert.Equal(3600.0, absolute.End);
+        Assert.Equal(3598.0, absolute.End, 3);
     }
 
     [Fact]

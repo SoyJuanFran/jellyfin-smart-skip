@@ -13,8 +13,17 @@ public sealed class ReferenceEpisode
     [JsonPropertyName("series")]
     public string Series { get; set; } = string.Empty;
 
+    [JsonPropertyName("seriesId")]
+    public string? SeriesId { get; set; }
+
+    [JsonPropertyName("season")]
+    public int? Season { get; set; }
+
     [JsonPropertyName("seasonId")]
     public string SeasonId { get; set; } = string.Empty;
+
+    [JsonPropertyName("ignore")]
+    public List<string> Ignore { get; set; } = [];
 
     [JsonPropertyName("episode")]
     public int Episode { get; set; }

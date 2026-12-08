@@ -61,7 +61,8 @@ public static class CreditsSegmentMerge
 
         if (previewStartSeconds is double preview && preview > outro.Start + 5 && preview < runtimeSeconds)
         {
-            return new TimeRangeSeconds(outro.Start, preview);
+            var end = Math.Min(outro.End, preview);
+            return new TimeRangeSeconds(outro.Start, end);
         }
 
         return outro;

@@ -13,6 +13,9 @@ public static class SeasonCandidateConsistency
     private const double CreditsAlternateStartToleranceSeconds = 30.0;
     private const double IntroLengthUndershootSeconds = 20.0;
     private const double IntroAlternateDurationToleranceSeconds = 5.0;
+    private const double IntroConsensusStartSlackSeconds = 45.0;
+    private const double IntroConsensusEndOvershootSeconds = 5.0;
+    private const double IntroConsensusOverlapSlackSeconds = 15.0;
 
     public static TimeRangeSeconds RefineCreditsSelection(
         TimeRangeSeconds selected,
@@ -108,6 +111,91 @@ public static class SeasonCandidateConsistency
         }
 
         return best ?? new TimeRangeSeconds();
+    }
+
+    public static TimeRangeSeconds TrimIntroToConsensus(
+        TimeRangeSeconds intro,
+        IReadOnlyList<TimeRangeSeconds> candidates,
+        double? seasonMedianIntroStart,
+        double? seasonMedianIntroDuration,
+        FingerprintComparisonOptions options)
+    {
+        if (!intro.Valid
+            || seasonMedianIntroStart is not double medianStart
+            || seasonMedianIntroDuration is not double medianDuration
+            || medianDuration <= 0)
+        {
+            return intro;
+        }
+
+        if (intro.End <= medianStart && intro.Start < medianStart - IntroConsensusStartSlackSeconds)
+        {
+            var alternate = TrySelectIntroClusterNearDuration(
+                candidates,
+                medianDuration,
+                IntroAlternateDurationToleranceSeconds,
+                options);
+            if (alternate.Valid && alternate.End > medianStart)
+            {
+                intro = alternate;
+            }
+            else
+            {
+                return new TimeRangeSeconds();
+            }
+        }
+
+        var consensusEnd = medianStart + medianDuration;
+        var end = Math.Min(intro.End, consensusEnd + IntroConsensusEndOvershootSeconds);
+        return end <= intro.Start ? new TimeRangeSeconds() : new TimeRangeSeconds(intro.Start, end);
+    }
+
+    public static TimeRangeSeconds EnforceIntroConsensus(
+        TimeRangeSeconds intro,
+        IReadOnlyList<TimeRangeSeconds> candidates,
+        double? seasonMedianIntroStart,
+        double? seasonMedianIntroDuration,
+        FingerprintComparisonOptions options)
+    {
+        if (!intro.Valid
+            || seasonMedianIntroStart is not double medianStart
+            || seasonMedianIntroDuration is not double medianDuration
+            || medianDuration <= 0)
+        {
+            return intro;
+        }
+
+        var consensusEnd = medianStart + medianDuration;
+        if (intro.End < medianStart - IntroConsensusOverlapSlackSeconds)
+        {
+            var alternate = TrySelectIntroClusterNearDuration(
+                candidates,
+                medianDuration,
+                IntroAlternateDurationToleranceSeconds,
+                options);
+            if (alternate.Valid && alternate.End >= medianStart - IntroConsensusOverlapSlackSeconds)
+            {
+                intro = alternate;
+            }
+            else
+            {
+                return new TimeRangeSeconds();
+            }
+        }
+
+        if (intro.Start < medianStart - IntroConsensusStartSlackSeconds
+            && intro.End < medianStart + IntroConsensusOverlapSlackSeconds)
+        {
+            return new TimeRangeSeconds();
+        }
+
+        var end = Math.Min(intro.End, consensusEnd + IntroConsensusEndOvershootSeconds);
+        if (end <= intro.Start)
+        {
+            return new TimeRangeSeconds();
+        }
+
+        return new TimeRangeSeconds(intro.Start, end);
     }
 
     public static TimeRangeSeconds RefineIntroSelection(

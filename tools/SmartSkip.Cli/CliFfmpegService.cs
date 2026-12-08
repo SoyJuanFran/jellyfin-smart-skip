@@ -17,13 +17,33 @@ public sealed class CliFfmpegService : IChromaprintFfmpeg, IDisposable
 
     private readonly string _ffmpegPath;
     private readonly string _cacheRoot;
+    private readonly CliFingerprintStore? _fingerprintStore;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public CliFfmpegService(string? ffmpegPath = null, string? cacheRoot = null)
+    public CliFfmpegService(string? ffmpegPath = null, string? cacheRoot = null, CliFingerprintStore? fingerprintStore = null)
     {
         _ffmpegPath = ffmpegPath ?? DefaultFfmpegPath;
         _cacheRoot = cacheRoot ?? DefaultCacheRoot;
+        _fingerprintStore = fingerprintStore;
         Directory.CreateDirectory(_cacheRoot);
+    }
+
+    public async Task<uint[]> FingerprintEpisodeAsync(
+        Guid itemId,
+        string region,
+        string mediaPath,
+        double startSeconds,
+        double durationSeconds,
+        CancellationToken cancellationToken)
+    {
+        if (_fingerprintStore?.TryLoad(itemId, region) is uint[] cached)
+        {
+            return cached;
+        }
+
+        var points = await FingerprintAsync(mediaPath, startSeconds, durationSeconds, cancellationToken).ConfigureAwait(false);
+        _fingerprintStore?.Save(itemId, region, points);
+        return points;
     }
 
     public async Task<uint[]> FingerprintAsync(string mediaPath, double startSeconds, double durationSeconds, CancellationToken cancellationToken)

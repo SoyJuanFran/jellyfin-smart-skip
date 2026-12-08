@@ -140,7 +140,7 @@ public static class ChromaprintFingerprintComparer
         }
 
         var end = pick.End;
-        if (episodeDuration - end <= CreditsAnalysisConstants.PostCreditsSceneThresholdSeconds)
+        if (end > episodeDuration)
         {
             end = episodeDuration;
         }

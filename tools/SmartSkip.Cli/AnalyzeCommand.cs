@@ -17,6 +17,7 @@ public static class AnalyzeCommand
     public static async Task<int> RunAsync(
         string referencePath,
         string? seriesFilter,
+        IReadOnlySet<string>? seasonFilter,
         string outputPath,
         CliFfmpegService ffmpeg,
         CancellationToken cancellationToken)
@@ -26,6 +27,13 @@ public static class AnalyzeCommand
         {
             reference = reference
                 .Where(episode => episode.Series.Equals(seriesFilter, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        if (seasonFilter is { Count: > 0 })
+        {
+            reference = reference
+                .Where(episode => seasonFilter.Contains(episode.SeasonId))
                 .ToList();
         }
 
@@ -55,11 +63,24 @@ public static class AnalyzeCommand
                 var itemId = GuidFromReferenceId(episode.ItemId);
                 var runtime = episode.Runtime;
                 var introLen = Math.Min(runtime * (IntroAnalysisPercent / 100.0), IntroAnalysisMaxSeconds);
-                introFps[itemId] = await ffmpeg.FingerprintAsync(episode.Path, 0, introLen, cancellationToken).ConfigureAwait(false);
+                introFps[itemId] = await ffmpeg.FingerprintEpisodeAsync(
+                    itemId,
+                    "intro",
+                    episode.Path,
+                    0,
+                    introLen,
+                    cancellationToken).ConfigureAwait(false);
 
                 var window = CreditsWindow.WindowSeconds(runtime);
+                var creditsRegion = CreditsAnalysisConstants.CreditsFingerprintRegion(runtime);
                 var creditsStart = CreditsFingerprintTiming.CreditsWindowStart(runtime, window);
-                creditsFps[itemId] = await ffmpeg.FingerprintAsync(episode.Path, creditsStart, runtime - creditsStart, cancellationToken).ConfigureAwait(false);
+                creditsFps[itemId] = await ffmpeg.FingerprintEpisodeAsync(
+                    itemId,
+                    creditsRegion,
+                    episode.Path,
+                    creditsStart,
+                    runtime - creditsStart,
+                    cancellationToken).ConfigureAwait(false);
 
                 media.Add(new SeasonEpisodeMedia
                 {
@@ -110,7 +131,13 @@ public static class AnalyzeCommand
 
     private static Guid GuidFromReferenceId(string itemId)
     {
-        if (Guid.TryParse(itemId, out var guid))
+        var normalized = ReferenceItemId.Normalize(itemId);
+        if (normalized.Length == 32 && Guid.TryParseExact(normalized, "N", out var guid))
+        {
+            return guid;
+        }
+
+        if (Guid.TryParse(itemId, out guid))
         {
             return guid;
         }

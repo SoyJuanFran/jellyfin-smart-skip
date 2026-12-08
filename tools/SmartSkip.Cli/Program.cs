@@ -17,6 +17,7 @@ public static class Program
         {
             "analyze" => await RunAnalyzeAsync(args[1..]),
             "score" => RunScore(args[1..]),
+            "score-store" => RunScoreStore(args[1..]),
             "debug-credits" => await RunDebugCreditsAsync(args[1..]),
             _ => PrintUsage(),
         };
@@ -27,6 +28,8 @@ public static class Program
         string? reference = null;
         string? series = null;
         string? output = null;
+        string? fingerprintStore = null;
+        string? seasonsFrom = null;
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--reference" && i + 1 < args.Length)
@@ -41,6 +44,14 @@ public static class Program
             {
                 output = args[++i];
             }
+            else if (args[i] == "--fingerprint-store" && i + 1 < args.Length)
+            {
+                fingerprintStore = args[++i];
+            }
+            else if (args[i] == "--seasons-from" && i + 1 < args.Length)
+            {
+                seasonsFrom = args[++i];
+            }
         }
 
         if (reference is null || output is null)
@@ -49,8 +60,10 @@ public static class Program
             return 1;
         }
 
-        using var ffmpeg = new CliFfmpegService();
-        return await AnalyzeCommand.RunAsync(reference, series, output, ffmpeg, CancellationToken.None).ConfigureAwait(false);
+        var store = string.IsNullOrWhiteSpace(fingerprintStore) ? null : new CliFingerprintStore(fingerprintStore);
+        using var ffmpeg = new CliFfmpegService(fingerprintStore: store);
+        var seasonFilter = LoadSeasonFilter(seasonsFrom);
+        return await AnalyzeCommand.RunAsync(reference, series, seasonFilter, output, ffmpeg, CancellationToken.None).ConfigureAwait(false);
     }
 
     private static int RunScore(string[] args)
@@ -78,6 +91,53 @@ public static class Program
         return ScoreCommand.Run(reference, results);
     }
 
+    private static int RunScoreStore(string[] args)
+    {
+        string? reference = null;
+        string? itemsDir = null;
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--reference" && i + 1 < args.Length)
+            {
+                reference = args[++i];
+            }
+            else if (args[i] == "--items-dir" && i + 1 < args.Length)
+            {
+                itemsDir = args[++i];
+            }
+        }
+
+        if (reference is null || itemsDir is null)
+        {
+            PrintUsage();
+            return 1;
+        }
+
+        return ScoreStoreCommand.Run(reference, itemsDir);
+    }
+
+    private static HashSet<string>? LoadSeasonFilter(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            return null;
+        }
+
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in File.ReadAllLines(path))
+        {
+            var trimmed = line.Trim();
+            if (trimmed.Length == 0 || trimmed.StartsWith('#'))
+            {
+                continue;
+            }
+
+            set.Add(trimmed);
+        }
+
+        return set;
+    }
+
     private static async Task<int> RunDebugCreditsAsync(string[] args)
     {
         if (args.Length < 2)
@@ -94,8 +154,9 @@ public static class Program
 
     private static int PrintUsage()
     {
-        Console.WriteLine("SmartSkip.Cli analyze --reference <json> [--series name] --out <json>");
+        Console.WriteLine("SmartSkip.Cli analyze --reference <json> [--series name] [--seasons-from file] [--fingerprint-store dir] --out <json>");
         Console.WriteLine("SmartSkip.Cli score --reference <json> --results <json>");
+        Console.WriteLine("SmartSkip.Cli score-store --reference <json> --items-dir <smartskip/items>");
         Console.WriteLine("SmartSkip.Cli debug-credits <path> <runtime>");
         return 1;
     }
