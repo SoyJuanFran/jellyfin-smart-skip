@@ -160,11 +160,15 @@ public sealed class SeasonDetectionEngine
                         .ToList();
                     if (peerFps.Count > 0)
                     {
+                        var peerMedianDuration = SeasonCandidateConsistency.TryMedianSameStartPeerIntroDuration(
+                                intro.Start,
+                                validIntroPass1)
+                            ?? consensusIntroDuration;
                         intro = SeasonCandidateConsistency.TrimIntroEndByFingerprintPeerSupport(
                             intro,
                             probeIntroFp,
                             peerFps,
-                            consensusIntroDuration,
+                            peerMedianDuration,
                             options);
                     }
                 }

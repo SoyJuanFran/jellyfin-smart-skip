@@ -30,6 +30,16 @@ public static class SeasonCandidateConsistency
     private const double IntroMedianEndSnapWindowSeconds = 8.0;
     private const double IntroMedianEndOvershootBeforeSnapSeconds = 5.0;
 
+    /// <summary>
+    /// Minimum seconds our intro end must extend past a peer/candidate end before trimming to that peer end.
+    /// Matches the ~5s intro end disagreement margin used in reference scoring, but owned by analysis so
+    /// detection stays independent of reference scoring thresholds.
+    /// </summary>
+    private const double IntroPeerEndTrimMinGapSeconds = 5.0;
+
+    /// <inheritdoc cref="IntroPeerEndTrimMinGapSeconds"/>
+    private const double CreditsStartVsSeasonMedianMinGapSeconds = 5.0;
+
     public static TimeRangeSeconds RefineCreditsSelection(
         TimeRangeSeconds selected,
         int voteCount,
@@ -85,7 +95,7 @@ public static class SeasonCandidateConsistency
         }
 
         if (seasonMedianCreditsStart is > 0
-            && refined.Start < seasonMedianCreditsStart - ReferenceScoring.HarmfulEarlyStartSeconds)
+            && refined.Start < seasonMedianCreditsStart - CreditsStartVsSeasonMedianMinGapSeconds)
         {
             var medianStart = seasonMedianCreditsStart.Value;
             var nearer = TrySelectCreditsClusterNearStart(
@@ -94,7 +104,7 @@ public static class SeasonCandidateConsistency
                 CreditsAlternateStartToleranceSeconds,
                 options);
             if (nearer.Valid
-                && nearer.Start >= medianStart - ReferenceScoring.HarmfulEarlyStartSeconds
+                && nearer.Start >= medianStart - CreditsStartVsSeasonMedianMinGapSeconds
                 && Math.Abs(nearer.Start - medianStart)
                     <= Math.Abs(refined.Start - medianStart))
             {
@@ -372,8 +382,12 @@ public static class SeasonCandidateConsistency
 
         var start = intro.Start;
         var end = intro.End;
-        if (TryShortestAlignedCandidateEnd(start, candidates) is double shortestCandidateEnd
-            && end > shortestCandidateEnd + IntroConsensusEndTrimOvershootSeconds)
+        var trimEndsWithConsensusStart = Math.Abs(start - consensus.MedianStart)
+            <= IntroConsensusStartSpreadForDurationOnlySeconds;
+        if (trimEndsWithConsensusStart
+            && TryShortestAlignedCandidateEnd(start, candidates, IntroConsensusStartSpreadForDurationOnlySeconds)
+                is double shortestCandidateEnd
+            && end - shortestCandidateEnd >= 2.0)
         {
             end = shortestCandidateEnd;
         }
@@ -383,13 +397,13 @@ public static class SeasonCandidateConsistency
             var shorterEnds = candidates
                 .Where(range => range.Valid
                     && Math.Abs(range.Start - start) <= IntroConsensusStartSpreadForDurationOnlySeconds
-                    && range.End < end - IntroConsensusEndTrimOvershootSeconds)
+                    && range.End < end - 0.01)
                 .Select(range => range.End)
                 .ToList();
             if (shorterEnds.Count > 0)
             {
                 var peerMinEnd = shorterEnds.Min();
-                if (end > peerMinEnd + ReferenceScoring.HarmfulLateEndSeconds
+                if (end - peerMinEnd >= IntroConsensusEndTrimOvershootSeconds
                     && peerMinEnd >= start + FingerprintComparisonOptions.DefaultMinimumIntroDuration)
                 {
                     end = peerMinEnd;
@@ -407,7 +421,7 @@ public static class SeasonCandidateConsistency
             if (alignedPeerEnds.Count >= 2)
             {
                 var peerLqEnd = CandidateDensityVoting.LowerQuartile(alignedPeerEnds);
-                if (end > peerLqEnd + ReferenceScoring.HarmfulLateEndSeconds
+                if (end - peerLqEnd >= IntroPeerEndTrimMinGapSeconds
                     && peerLqEnd >= start + FingerprintComparisonOptions.DefaultMinimumIntroDuration)
                 {
                     end = peerLqEnd;
@@ -417,7 +431,7 @@ public static class SeasonCandidateConsistency
 
         var consistentShortEnd = TryConsistentShortIntroEnd(start, candidates, seasonPass1Intros);
         if (consistentShortEnd is double peerEnd
-            && end > peerEnd + ReferenceScoring.HarmfulLateEndSeconds)
+            && end - peerEnd >= IntroPeerEndTrimMinGapSeconds)
         {
             end = peerEnd;
         }
@@ -477,9 +491,31 @@ public static class SeasonCandidateConsistency
             : intro;
     }
 
+    public static double? TryMedianSameStartPeerIntroDuration(
+        double anchorStart,
+        IReadOnlyList<TimeRangeSeconds>? seasonPass1Intros,
+        double startSpreadSeconds = IntroConsensusStartSpreadForDurationOnlySeconds,
+        int minimumPeerCount = 3)
+    {
+        if (seasonPass1Intros is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var alignedDurations = seasonPass1Intros
+            .Where(range => range.Valid
+                && Math.Abs(range.Start - anchorStart) <= startSpreadSeconds)
+            .Select(range => range.Duration)
+            .ToList();
+        return alignedDurations.Count >= minimumPeerCount
+            ? CandidateDensityVoting.Median(alignedDurations)
+            : null;
+    }
+
     private static double? TryShortestAlignedCandidateEnd(
         double anchorStart,
-        IReadOnlyList<TimeRangeSeconds>? candidates)
+        IReadOnlyList<TimeRangeSeconds>? candidates,
+        double startSpreadSeconds = IntroConsensusAgreementSeconds)
     {
         if (candidates is not { Count: > 0 })
         {
@@ -488,7 +524,7 @@ public static class SeasonCandidateConsistency
 
         var aligned = candidates
             .Where(range => range.Valid
-                && Math.Abs(range.Start - anchorStart) <= IntroConsensusAgreementSeconds)
+                && Math.Abs(range.Start - anchorStart) <= startSpreadSeconds)
             .ToList();
         if (aligned.Count == 0)
         {
@@ -620,12 +656,23 @@ public static class SeasonCandidateConsistency
         }
 
         var trimmedEnd = intro.Start + lastSupported + 1;
+        var appliedDurationCap = false;
         if (seasonMedianIntroDurationSeconds is double medianDur && medianDur > 0)
         {
-            trimmedEnd = Math.Min(trimmedEnd, intro.Start + medianDur);
+            var capEnd = intro.Start + medianDur;
+            var capOffset = (int)Math.Floor(medianDur);
+            if (intro.End > capEnd + IntroConsensusEndTrimOvershootSeconds
+                && capOffset >= 0
+                && capOffset < support.Count
+                && support[capOffset].Item2 + 1e-6 >= minFraction)
+            {
+                trimmedEnd = Math.Min(trimmedEnd, capEnd);
+                appliedDurationCap = true;
+            }
         }
 
-        if (trimmedEnd < intro.End - IntroConsensusEndTrimOvershootSeconds
+        var minTrimSeconds = appliedDurationCap ? 0.5 : IntroConsensusEndTrimOvershootSeconds;
+        if (trimmedEnd < intro.End - minTrimSeconds
             && trimmedEnd - intro.Start >= options.MinimumIntroDuration)
         {
             return new TimeRangeSeconds(intro.Start, trimmedEnd);
@@ -699,7 +746,7 @@ public static class SeasonCandidateConsistency
         var logoCap = logoEnds.Count >= 2
             ? CandidateDensityVoting.LowerQuartile(logoEnds)
             : logoEnds.Min();
-        if (intro.End > logoCap + ReferenceScoring.HarmfulLateEndSeconds)
+        if (intro.End > logoCap + IntroPeerEndTrimMinGapSeconds)
         {
             return new TimeRangeSeconds(intro.Start, logoCap);
         }
