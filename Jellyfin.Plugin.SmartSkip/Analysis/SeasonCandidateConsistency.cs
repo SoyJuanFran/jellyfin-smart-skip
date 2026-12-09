@@ -369,11 +369,37 @@ public static class SeasonCandidateConsistency
 
         var start = intro.Start;
         var end = intro.End;
+        if (TryShortestAlignedCandidateEnd(start, candidates) is double shortestCandidateEnd
+            && end > shortestCandidateEnd + IntroConsensusEndTrimOvershootSeconds)
+        {
+            end = shortestCandidateEnd;
+        }
+
         var consistentShortEnd = TryConsistentShortIntroEnd(start, candidates, seasonPass1Intros);
         if (consistentShortEnd is double peerEnd
             && end > peerEnd + IntroConsensusEndTrimOvershootSeconds)
         {
             end = peerEnd;
+        }
+
+        if (seasonPass1Intros is { Count: > 0 })
+        {
+            var alignedDurations = seasonPass1Intros
+                .Where(range => range.Valid
+                    && Math.Abs(range.Start - start) <= IntroConsensusAgreementSeconds)
+                .Select(range => range.Duration)
+                .ToList();
+            if (alignedDurations.Count >= 2)
+            {
+                var shortDuration = CandidateDensityVoting.LowerQuartile(alignedDurations);
+                var durationCapEnd = start + shortDuration;
+                if (end > durationCapEnd + IntroConsensusEndTrimOvershootSeconds
+                    && (consistentShortEnd is not double peerEndFromCandidates
+                        || durationCapEnd < peerEndFromCandidates - 0.01))
+                {
+                    end = durationCapEnd;
+                }
+            }
         }
 
         var consensusEnd = consensus.MedianStart + consensus.MedianDuration;
@@ -404,7 +430,50 @@ public static class SeasonCandidateConsistency
             end = start + consensus.MedianDuration;
         }
 
+        if (start <= 1 && candidates is { Count: > 0 })
+        {
+            var logoEnds = candidates
+                .Where(range => range.Valid && range.Start <= 1.5)
+                .Select(range => range.End)
+                .ToList();
+            if (logoEnds.Count > 0)
+            {
+                var logoCap = logoEnds.Count >= 2
+                    ? CandidateDensityVoting.LowerQuartile(logoEnds)
+                    : logoEnds.Min();
+                if (end > logoCap + IntroConsensusEndTrimOvershootSeconds)
+                {
+                    end = logoCap;
+                }
+            }
+        }
+
         return end > start ? new TimeRangeSeconds(start, end) : intro;
+    }
+
+    private static double? TryShortestAlignedCandidateEnd(
+        double anchorStart,
+        IReadOnlyList<TimeRangeSeconds>? candidates)
+    {
+        if (candidates is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var aligned = candidates
+            .Where(range => range.Valid
+                && Math.Abs(range.Start - anchorStart) <= IntroConsensusAgreementSeconds)
+            .ToList();
+        if (aligned.Count == 0)
+        {
+            return null;
+        }
+
+        var minDuration = aligned.Min(range => range.Duration);
+        var shortest = aligned
+            .Where(range => range.Duration <= minDuration + IntroConsensusAgreementSeconds)
+            .ToList();
+        return shortest.Count > 0 ? shortest.Min(range => range.End) : null;
     }
 
     private static double? TryConsistentShortIntroEnd(

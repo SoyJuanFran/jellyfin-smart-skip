@@ -111,6 +111,32 @@ public sealed class IntroConsensusSeasonTests
     }
 
     [Fact]
+    public void Duration_only_start_bucket_trims_via_lower_quartile_duration_among_aligned_starts()
+    {
+        var options = new FingerprintComparisonOptions();
+        var pass1 = new[]
+        {
+            new TimeRangeSeconds(20, 112.7),
+            new TimeRangeSeconds(20, 112.5),
+            new TimeRangeSeconds(19.8, 112.6),
+            new TimeRangeSeconds(21, 106.8),
+            new TimeRangeSeconds(20, 107.0),
+        };
+        var model = SeasonCandidateConsistency.TryComputeIntroConsensus(pass1);
+        Assert.NotNull(model);
+        var longIntro = new TimeRangeSeconds(19.8, 112.7);
+        var trimmed = SeasonCandidateConsistency.ApplyIntroConsensus(
+            longIntro,
+            new[] { longIntro },
+            model!.Value,
+            selectedVoteCount: 3,
+            options,
+            pass1);
+
+        Assert.True(trimmed.Valid);
+        Assert.InRange(trimmed.End, 105.5, 108.5);
+    }
+
     public void Sailor_Moon_style_shared_overshoot_trimmed_via_season_lower_quartile_end()
     {
         var options = new FingerprintComparisonOptions();

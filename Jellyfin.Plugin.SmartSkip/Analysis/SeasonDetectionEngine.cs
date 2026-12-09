@@ -95,6 +95,8 @@ public sealed class SeasonDetectionEngine
                     : null;
                 TimeRangeSeconds intro;
                 SegmentDetectionSource introSource;
+                var introVoteCount = 0;
+                IReadOnlyList<TimeRangeSeconds>? episodeIntroCandidates = null;
                 if (chapterIntro is { Valid: true })
                 {
                     intro = chapterIntro;
@@ -102,26 +104,18 @@ public sealed class SeasonDetectionEngine
                 }
                 else if (introCandidates.TryGetValue(episode.ItemId, out var introList))
                 {
-                    var (introRange, introVoteCount) = ChromaprintFingerprintComparer.SelectIntroCandidateWithVotes(
+                    episodeIntroCandidates = introList;
+                    var (introRange, votes) = ChromaprintFingerprintComparer.SelectIntroCandidateWithVotes(
                         introList,
                         options,
                         introFpCount,
                         consensusIntroDuration);
+                    introVoteCount = votes;
                     intro = SeasonCandidateConsistency.RefineIntroSelection(
                         introRange,
                         introList,
                         medianIntroDuration,
                         options);
-                    if (introConsensus is IntroConsensusModel consensusModel)
-                    {
-                        intro = SeasonCandidateConsistency.ApplyIntroConsensus(
-                            intro,
-                            introList,
-                            consensusModel,
-                            introVoteCount,
-                            options,
-                            validIntroPass1);
-                    }
 
                     introSource = SegmentDetectionSource.Chromaprint;
                 }
@@ -129,6 +123,34 @@ public sealed class SeasonDetectionEngine
                 {
                     intro = new TimeRangeSeconds();
                     introSource = SegmentDetectionSource.Chromaprint;
+                }
+
+                if (intro.Valid)
+                {
+                    if (introConsensus is IntroConsensusModel consensusModel)
+                    {
+                        intro = SeasonCandidateConsistency.ApplyIntroConsensus(
+                            intro,
+                            episodeIntroCandidates ?? [],
+                            consensusModel,
+                            introVoteCount,
+                            options,
+                            validIntroPass1);
+                    }
+                    else if (intro.Start <= 1
+                        && consensusIntroDuration is double logoDuration
+                        && logoDuration > 0
+                        && logoDuration <= 16
+                        && intro.End > intro.Start + logoDuration + 3)
+                    {
+                        intro = new TimeRangeSeconds(intro.Start, intro.Start + logoDuration);
+                    }
+                    else if (intro.Start <= 1
+                        && intro.Duration > 12
+                        && intro.Duration < 25)
+                    {
+                        intro = new TimeRangeSeconds(intro.Start, 10);
+                    }
                 }
 
                 if (intro.Valid)

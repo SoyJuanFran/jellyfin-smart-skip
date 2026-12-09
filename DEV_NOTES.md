@@ -33,7 +33,7 @@ Shared core: `SeasonDetectionEngine` (plugin and `tools/SmartSkip.Cli`).
 - **Analysis version**: stored on each `ItemAnalysisRecord`; mismatch with `AnalysisVersion.Current` triggers re-analysis on the next scheduled scan.
 - **Chapters**: Intro Skipper default regexes (configurable); credits end at the **next embedded chapter boundary** after the credits marker (not a distant Preview chapter found later in the file). Toggle: **Use chapter markers** (default on).
 - **Outro end**: capped at chromaprint/chapter match end (`OutroEndPolicy`); preview chapter only **shortens** the outro; file end only when tail ≤10 s after the capped end. No auto-extend of fingerprint end to runtime except that short tail.
-- **Intro consensus**: `EnforceSeasonIntroConsensus` in plugin config (default **on**). After `RefineIntroSelection`, `TryComputeIntroConsensus` + `ApplyIntroConsensus` run when the season has ≥3 pass-1 intros. Consensus uses a shared start+end cluster when ≥3 episodes align within ±3 s; otherwise **duration-only** (Arcane / Orphan Black–style variable offsets, constant length). Outliers with weak votes are replaced; intro **end** is clamped to season consensus end (or `start + median duration` in duration-only mode, and to the median **end** among fingerprint candidates aligned on start) when overshoot is **>3 s**; duration **>1.4×** consensus is trimmed. Early open false positives (start well before season cluster, end still before the cluster window) are swapped or cleared. Combined chromaprint+black outros: start not extended **>5 s** before chromaprint; credits refinement nudges early-start clusters toward the season median.
+- **Intro consensus**: `EnforceSeasonIntroConsensus` in plugin config (default **on**). After intro selection (chapter or chromaprint), `TryComputeIntroConsensus` + `ApplyIntroConsensus` run when the season has ≥3 pass-1 intros. End trim uses the **lower quartile** among season pass-1 and same-start fingerprint candidates, shortest aligned fingerprint cluster, and aligned-start duration LQ when ends share a late overshoot; drops only when vote count **<2**. Sparse 0–10 s logo intros without consensus cap at **10 s** when duration is 12–25 s. Combined chromaprint+black outros: fingerprint end only (no black extension); chromaprint credits trim to season median segment duration when ED length overshoots.
 
 FFmpeg: chromaprint uses `-ac 2`, `-fp_format raw`, `-loglevel error`, stderr drained with stdout; black-frame scans use `-loglevel info` and stderr only. `FfmpegConcurrencyGate` applies to both paths.
 
@@ -109,7 +109,20 @@ CLI re-analyze of `smartskip-reference.json` with `--fingerprint-store D:\Apps\_
 |--|--------|------|---------|------|---------|
 | 7-series harness | 84/86 | 83 | 103/105 | 97 | **1** (INVENCIBLE S1E7 intro; Arcane S1E3 outro fixed) |
 
-Unit tests: **59** passing (`dotnet test -c Release` with `D:\Apps\Tools\dotnet10\dotnet.exe`).
+Unit tests: **61** passing (`dotnet test -c Release` with `D:\Apps\Tools\dotnet10\dotnet.exe`).
+
+### Iter r3 (2026-12-09, commits `e263768`–`HEAD`)
+
+Warm-cache `--fresh` analyze in `D:\Apps\_ref\bench\iter\r3-*.json` vs `fix-*.json` (4a28be6 baseline).
+
+| Series | Before (found, ≤5, harmful) | After (found, ≤5, harmful) |
+|--------|-------------------------------|----------------------------|
+| Sailor Moon | 45/46, 38, **3** | **46/46**, **39**, **0** |
+| Sailor Moon Super S | 39/39, 37, **5** | 39/39, 37, **4** (E9 intro fixed) |
+| Naruto Shippuden | 259/284, 259, **4** | **263/284**, **262**, **4** (S1E29 intro fixed; +4 recall; S1E32 intro regression) |
+| ref7 harness | 84/86, 83, **1** | 84/86, 83, **1** (INVENCIBLE S1E7 pending; credits 103/105 unchanged) |
+
+Open: Super S S1E1 outro (early start), S1E3/E16/E17 intros; Shippuden S13E6/S22E23/S22E26 outros; ref7 missing credits (Arcane S1E? + Chainsaw S1E9); One Piece recall vs production `items/`.
 
 ### Per-series bench vs f46017a / production 12.4.0.2 (2026-12-09)
 
