@@ -79,6 +79,8 @@ public sealed class SeasonDetectionEngine
             creditsPass1.Values.Where(entry => entry.Range.Valid).Select(entry => entry.Runtime - entry.Range.Start).ToList());
         var medianCreditsStart = CandidateDensityVoting.Median(
             creditsPass1.Values.Where(entry => entry.Range.Valid).Select(entry => entry.Range.Start).ToList());
+        var medianCreditsSegmentDuration = CandidateDensityVoting.Median(
+            creditsPass1.Values.Where(entry => entry.Range.Valid).Select(entry => entry.Range.End - entry.Range.Start).ToList());
         var consensusCreditsStart = medianCreditsStart > 0 ? (double?)medianCreditsStart : null;
 
         foreach (var episode in episodes)
@@ -117,7 +119,8 @@ public sealed class SeasonDetectionEngine
                             introList,
                             consensusModel,
                             introVoteCount,
-                            options);
+                            options,
+                            validIntroPass1);
                     }
 
                     introSource = SegmentDetectionSource.Chromaprint;
@@ -188,7 +191,8 @@ public sealed class SeasonDetectionEngine
                         episode.RuntimeSeconds,
                         medianCreditsLength,
                         consensusCreditsStart,
-                        options);
+                        options,
+                        medianCreditsSegmentDuration > 0 ? medianCreditsSegmentDuration : null);
                 }
 
                 var credits = new TimeRangeSeconds();

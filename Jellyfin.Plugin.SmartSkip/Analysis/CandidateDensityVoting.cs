@@ -24,6 +24,26 @@ internal static class CandidateDensityVoting
             : (sorted[mid - 1] + sorted[mid]) / 2.0;
     }
 
+    public static double LowerQuartile(IReadOnlyList<double> values)
+    {
+        if (values.Count == 0)
+        {
+            return 0;
+        }
+
+        var sorted = values.OrderBy(v => v).ToList();
+        var index = (sorted.Count - 1) * 0.25;
+        var lower = (int)Math.Floor(index);
+        var upper = (int)Math.Ceiling(index);
+        if (lower == upper)
+        {
+            return sorted[lower];
+        }
+
+        var weight = index - lower;
+        return sorted[lower] + (sorted[upper] - sorted[lower]) * weight;
+    }
+
     public static bool MeetsMinimumVotes(int voteCount, int seasonEpisodeCountWithFingerprints)
     {
         if (voteCount < 1)

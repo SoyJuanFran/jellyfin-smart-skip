@@ -109,4 +109,37 @@ public sealed class IntroConsensusSeasonTests
         Assert.True(kept.Valid);
         Assert.InRange(kept.End, 159, 165);
     }
+
+    [Fact]
+    public void Sailor_Moon_style_shared_overshoot_trimmed_via_season_lower_quartile_end()
+    {
+        var options = new FingerprintComparisonOptions();
+        var pass1 = new[]
+        {
+            new TimeRangeSeconds(48, 112.7),
+            new TimeRangeSeconds(48, 112.5),
+            new TimeRangeSeconds(48, 112.6),
+            new TimeRangeSeconds(49, 106.8),
+            new TimeRangeSeconds(48, 107.0),
+        };
+        var model = SeasonCandidateConsistency.TryComputeIntroConsensus(pass1);
+        Assert.NotNull(model);
+        var longIntro = new TimeRangeSeconds(48, 112.7);
+        var candidates = new[]
+        {
+            longIntro,
+            new TimeRangeSeconds(48, 112.5),
+            new TimeRangeSeconds(48, 107.0),
+        };
+        var trimmed = SeasonCandidateConsistency.ApplyIntroConsensus(
+            longIntro,
+            candidates,
+            model!.Value,
+            selectedVoteCount: 3,
+            options,
+            pass1);
+
+        Assert.True(trimmed.Valid);
+        Assert.InRange(trimmed.End, 105.5, 108.5);
+    }
 }
