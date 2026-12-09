@@ -229,3 +229,13 @@ Changes: preview-anchored black-only rejection; clamp black/combined start to we
 **Tarea A (outro vs 12.4.0.2):** Episodios con fin de outro **&gt;5 s** respecto a IS: Cyberpunk **S2E3/S2E8** (Chapter; cola **10.7–14.8 s**; fin capado por `ResolveMatchedCreditsEnd` + `TailExtensionCapSeconds` **10**), Arcane **S2E3** (Combined; cola **12.9 s**; EOF r9 no aplica porque `outro.End` &lt; `runtime−12`), INVENCIBLE **S1E5/S2E5/S4E1** (Chapter/Combined; cola **13–15 s**). S1E3 Arcane sigue fin recortado (no es cola EOF). **Causa común:** cola post-capítulo/fingerprint **&gt;10 s** sin extensión al EOF. Prototipo cap global **15** → regresión masiva Vinland S2 (preview **Avance** + cola ≤15 s). **Fix:** `ResolveMatchedCreditsEnd` extiende a `runtime` si capítulo Credits llega al EOF y chromaprint queda ≤**15 s** antes; `ContinuousTailEvidenceSeconds` **13** solo para ruta black/combined en cola.
 
 **Tarea B (intro fin Super S / INVENCIBLE S1E7):** ffmpeg `blackframe` (85 %, ±8 s del fin mediano de intro) en Super S **S1E3** sin negro útil; **S1E16** negro ~**112.5 s** (IS **106 s**) — snap no alcanzaría ≤5 s; sin capítulos OP. INVENCIBLE S1E7: cold-open compartido (r9). **Sin cambio de código** (evidencia insuficiente).
+
+### Iter r11 (2026-12-09, `ad83d1f`)
+
+**Tarea 1 (outro vs preview):** Tras `OutroEndPolicy.Apply` recortaba al preview, `TailExtensionCapSeconds` (**10**) volvía a extender al `runtime` si la cola era corta (Daima **S1E10** fin **1430.7** con preview **1425**; OPM **S2E8** fin **1431.05** con **PV 1425.5**). **Fix:** tope de extensión de cola = `min(runtime, previewStart)` cuando hay capítulo preview tras el outro. Patrón preview en referencia: **Preview**, **Preview Start**, **PV**, **Avance**, **Next time/on** (regex existente en config).
+
+**Tarea 2 (intro FP):** Prototipo consenso por mediana robusta de inicio + rechazo/swap y “delayed intro” aislado (OP **S28E12**) regresó intros masivas (**Shippuden 263→253**, **One Piece 214→205**) o nuevos harmful (**S28E8–E11**). **Revertido**; Shippuden **S1E32** y OP **S28E12** siguen harmful.
+
+**Tarea 3 (regresiones 12.4.0.2):** Sin cambio adicional; siguen **INVENCIBLE** credits≤5 **32→30**, **Arcane** **15→13** y outroEnd **18→17**, **Shippuden** intros **265→263**, intro≤5 **264→262**, credits **196→194**, total credits≤5 **808→805** (contexto `score-store-12402.txt` / `full-69a5048.json`).
+
+**Gate (`ad83d1f`):** skipped **0**, harmful **11** (era **13**), `VS_BEST: NO_SERIES_WORSE` → **commit+push**, `best.txt` **ad83d1f**.
