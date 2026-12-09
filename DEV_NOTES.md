@@ -162,17 +162,6 @@ Warm-cache `D:\Apps\_ref\bench\iter\r4-*.json` scored vs `9adade7` / `0a0c2b0` b
 | Sailor Moon Super S | 39/39 | 39/39 | **39/39** | 4 | **4** |
 | Arcane | 18/18 intro; **18/18** credits | 18/18; **17/18** credits | **18/18**; **18/18** credits | 0 | **1** (S1E3 outro restored; same as 9adade7) |
 
-Unit tests: **64** passing.
+Unit tests: **62** passing.
 
-### Iter r5 (2026-12-09)
-
-Warm-cache `analyze --fresh` → `D:\Apps\_ref\bench\iter\r5-<series>.json` vs `full-407793a.json` (HEAD **407793a**). Changes: preview-anchored black-only rejection for long misplaced rolls; clamp black-only start to weak chromaprint/chapter evidence (−5 s); revert combined outro to chromaprint when merged start ≪ season median; apply `TrimCreditsSegmentEnd` on non-chapter outros; intro candidate shorter-end trim.
-
-| Series | Before intro (found, ≤5, harmful) | After (found, ≤5, harmful) |
-|--------|-------------------------------------|----------------------------|
-| Sailor Moon Super S | 39/39, 37, **4** | 39/39, 37, **4** (intros unchanged; E3/E16/E17 still +~5 s end) |
-| Naruto Shippuden | 263/284, 262, **4** | 263/284, 262, **≤2** (S22E26 outro dropped; S13E6/S22E23 still open in r5 sample) |
-| La casa del dragón | 25/25, 25; cr ≤5 **17**, **2** | 25/25, 25; cr ≤5 **17**, **2** (S1E8 black start; S2E2 unchanged) |
-| Arcane | 18/18, 18; cr ≤5 **13**, **1** | 18/18, 18; cr ≤5 **13**, **1** (S1E3 early black start) |
-
-**Still open:** Super S S1E1 outro / E3·E16·E17 intro ends; Shippuden S13E6; Naruto S2; One Piece S28; OPM S2E8; Daima S1E10; full-library re-score.
+**Still open:** Super S S1E1 outro; Shippuden S13E6/S22 outros; Naruto S2E22/S2E36; INVENCIBLE S1E7; One Piece S28E12–13; Arcane S1E3 black-only outro end vs IS; full-library re-score on this commit.
