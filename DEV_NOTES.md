@@ -189,3 +189,11 @@ Changes: preview-anchored black-only rejection; clamp black/combined start to we
 **B:** `debug-intro-match --reference --item-id`; `ComputeIntroPeerSupportPerSecond` + `TrimIntroEndByFingerprintPeerSupport` (INVENCIBLE S1E7 intro sin cambio en gate).
 
 **Gate (`afaa2d1`+r7 dirty):** skipped **0**, harmful **14** (era **15**; cae La casa S1E8). REGRESSION sin líneas nuevas vs baseline r5.
+
+### Iter r8 (2026-12-09, `6245873` base) — preview black relocation + weak chromaprint + cold-open trim (reverted)
+
+**Tarea 1 (Shippuden S22):** `debug-credits` confirma rollo **1034→1205** (preview **1174.965**). Prototipo: reubicación preview−L (`TryBuildPreviewAnchoredBlackCredits` / consenso inicio cola), aceptación `IsPlausible` con duración anclada a mediana de segmento, weak chromaprint solo tras rollo preview (sin ≥3 pares), `PreferWeak` si fin débil **≪** preview (E26). **Resultado:** S14E11 deja de ser harmful; S22E23/E26 siguen sin outro en JSON (reubicación no aplica si mediana segmento global ≠ ~23 s o sin candidatos &lt;30 s); S13E6 sigue harmful.
+
+**Tarea 2 (INVENCIBLE S1E7):** `debug-intro-match` → soporte par **8/8 hasta t+12** (pares comparten cold-open Amazon+Disclaimer); trim por soporte no corta a 10 s. Recorte short-cluster en `TrimColdOpenFingerprintOvershoot` sin candidatos ≤12 s; capítulo temprano (Scene 3 **15 s**) aún harmful vs IS **10 s**. **Pendiente:** fin logo alineado a pares con intro principal desplazada o fin capítulo Disclaimer+5 s de forma general.
+
+**Gate (`bench-full`, dirty):** skipped **0**, harmful **13** (mejora vs **14** best), `VS_BEST: WORSE` (La casa intros **25→22**, INVENCIBLE intros **1→0**), REGRESSION sin mejoras requeridas → **`git checkout -- .`** (código).
