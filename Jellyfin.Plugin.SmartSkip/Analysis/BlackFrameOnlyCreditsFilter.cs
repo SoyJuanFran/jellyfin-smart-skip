@@ -7,7 +7,9 @@ namespace Jellyfin.Plugin.SmartSkip.Analysis;
 
 public static class BlackFrameOnlyCreditsFilter
 {
-    public const double BlackFrameOnlyMaxDurationSeconds = 240;
+    public const double BlackFrameOnlyMaxDurationSeconds = 180;
+
+    public const double BlackFrameOnlyMaxVsSeasonMedianLengthRatio = 1.6;
 
     public const double MinimumStartFractionOfRuntime = 0.85;
 
@@ -28,7 +30,8 @@ public static class BlackFrameOnlyCreditsFilter
         double runtimeSeconds,
         double? seasonMedianCreditsLengthSeconds,
         double? seasonMedianCreditsStartSeconds,
-        bool episodeHasChromaprintCredits)
+        bool episodeHasChromaprintCredits,
+        double? fingerprintOrChapterCreditsStartSeconds = null)
     {
         if (!blackCredits.Valid || runtimeSeconds <= 0)
         {
@@ -50,6 +53,19 @@ public static class BlackFrameOnlyCreditsFilter
             {
                 return false;
             }
+
+            if (seasonMedianCreditsLengthSeconds is > 0
+                && duration > seasonMedianCreditsLengthSeconds.Value * BlackFrameOnlyMaxVsSeasonMedianLengthRatio)
+            {
+                return false;
+            }
+        }
+
+        if (!episodeHasChromaprintCredits
+            && fingerprintOrChapterCreditsStartSeconds is > 0
+            && blackCredits.Start < fingerprintOrChapterCreditsStartSeconds.Value - ReferenceScoring.HarmfulEarlyStartSeconds)
+        {
+            return false;
         }
 
         if (blackCredits.Start < runtimeSeconds * MinimumStartFractionOfRuntime)

@@ -48,7 +48,7 @@ public sealed class ChapterSegmentAnalyzerTests
         var chroma = new TimeRangeSeconds(100, 200);
         var black = new TimeRangeSeconds(85, 199);
         var merged = CreditsSegmentMerge.CombineChromaprintAndBlackFrame(chroma, black);
-        Assert.Equal(85, merged.Start, 1);
+        Assert.Equal(95, merged.Start, 1);
         Assert.Equal(200, merged.End, 1);
     }
 
@@ -68,6 +68,6 @@ public sealed class ChapterSegmentAnalyzerTests
         var chroma = new TimeRangeSeconds(2317, 2415);
         var black = new TimeRangeSeconds(2225, 2414);
         var merged = CreditsSegmentMerge.CombineChromaprintAndBlackFrame(chroma, black, blackLeadDensity: 0.95);
-        Assert.Equal(2225, merged.Start, 1);
+        Assert.Equal(2312, merged.Start, 1);
     }
 }

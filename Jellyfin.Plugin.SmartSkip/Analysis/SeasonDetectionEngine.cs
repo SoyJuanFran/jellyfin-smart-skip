@@ -263,12 +263,16 @@ public sealed class SeasonDetectionEngine
                     else if (blackCredits is { Valid: true })
                     {
                         var medianLength = medianCreditsLength > 0 ? (double?)medianCreditsLength : null;
+                        var evidenceCreditsStart = chromaprintCredits.Valid
+                            ? (double?)chromaprintCredits.Start
+                            : chapterCredits is { Valid: true } ? chapterCredits.Start : null;
                         if (!BlackFrameOnlyCreditsFilter.IsPlausible(
                             blackCredits,
                             episode.RuntimeSeconds,
                             medianLength,
                             consensusCreditsStart,
-                            chromaprintCredits.Valid))
+                            chromaprintCredits.Valid,
+                            evidenceCreditsStart))
                         {
                             blackCredits = null;
                         }

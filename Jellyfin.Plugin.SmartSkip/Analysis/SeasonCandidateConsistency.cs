@@ -22,7 +22,7 @@ public static class SeasonCandidateConsistency
     private const double IntroAlternateDurationToleranceSeconds = 5.0;
     private const double IntroConsensusAgreementSeconds = 3.0;
     private const double IntroConsensusStartSpreadForDurationOnlySeconds = 6.0;
-    private const double IntroConsensusEndTrimOvershootSeconds = 5.0;
+    private const double IntroConsensusEndTrimOvershootSeconds = 3.0;
     private const double IntroConsensusMaxDurationMultiplier = 1.4;
 
     public static TimeRangeSeconds RefineCreditsSelection(
@@ -75,6 +75,23 @@ public static class SeasonCandidateConsistency
             if (earlier.Valid && refined.Start - earlier.Start >= 10)
             {
                 refined = earlier;
+            }
+        }
+
+        if (seasonMedianCreditsStart is > 0
+            && refined.Start < seasonMedianCreditsStart - ReferenceScoring.HarmfulEarlyStartSeconds)
+        {
+            var nearer = TrySelectCreditsClusterNearStart(
+                candidates,
+                seasonMedianCreditsStart.Value,
+                CreditsAlternateStartToleranceSeconds,
+                options);
+            if (nearer.Valid
+                && nearer.Start >= seasonMedianCreditsStart - ReferenceScoring.HarmfulEarlyStartSeconds
+                && Math.Abs(nearer.Start - seasonMedianCreditsStart.Value)
+                    <= Math.Abs(refined.Start - seasonMedianCreditsStart.Value))
+            {
+                refined = nearer;
             }
         }
 
@@ -203,7 +220,7 @@ public static class SeasonCandidateConsistency
 
         if (IntroMatchesConsensus(intro, consensus))
         {
-            return TrimIntroOvershoots(intro, consensus);
+            return TrimIntroOvershoots(intro, consensus, candidates);
         }
 
         if (consensus.AgreeingEpisodeCount < 3)
@@ -214,7 +231,7 @@ public static class SeasonCandidateConsistency
         var alternate = FindCandidateMatchingConsensus(candidates, consensus, options);
         if (alternate.Valid)
         {
-            return TrimIntroOvershoots(alternate, consensus);
+            return TrimIntroOvershoots(alternate, consensus, candidates);
         }
 
         if (selectedVoteCount < consensus.ConsensusVoteCount && ShouldRejectIntroOutsideConsensus(intro, consensus))
@@ -222,7 +239,19 @@ public static class SeasonCandidateConsistency
             return new TimeRangeSeconds();
         }
 
-        return TrimIntroOvershoots(intro, consensus);
+        if (!consensus.UseDurationOnly
+            && intro.Start < consensus.MedianStart - IntroConsensusAgreementSeconds * 2
+            && intro.End <= consensus.MedianStart + consensus.MedianDuration + IntroConsensusEndTrimOvershootSeconds)
+        {
+            if (alternate.Valid)
+            {
+                return TrimIntroOvershoots(alternate, consensus, candidates);
+            }
+
+            return new TimeRangeSeconds();
+        }
+
+        return TrimIntroOvershoots(intro, consensus, candidates);
     }
 
     public static TimeRangeSeconds TrimIntroToConsensus(
@@ -279,7 +308,10 @@ public static class SeasonCandidateConsistency
             && intro.Start < windowEnd + IntroConsensusAgreementSeconds;
     }
 
-    private static TimeRangeSeconds TrimIntroOvershoots(TimeRangeSeconds intro, IntroConsensusModel consensus)
+    private static TimeRangeSeconds TrimIntroOvershoots(
+        TimeRangeSeconds intro,
+        IntroConsensusModel consensus,
+        IReadOnlyList<TimeRangeSeconds>? candidates = null)
     {
         if (!intro.Valid)
         {
@@ -288,14 +320,29 @@ public static class SeasonCandidateConsistency
 
         var start = intro.Start;
         var end = intro.End;
-        if (!consensus.UseDurationOnly
-            && Math.Abs(start - consensus.MedianStart) <= IntroConsensusAgreementSeconds)
+        if (candidates is { Count: > 0 })
         {
-            var consensusEnd = consensus.MedianStart + consensus.MedianDuration;
-            if (end > consensusEnd + IntroConsensusEndTrimOvershootSeconds)
+            var alignedEnds = candidates
+                .Where(range => range.Valid
+                    && Math.Abs(range.Start - start) <= IntroConsensusAgreementSeconds)
+                .Select(range => range.End)
+                .ToList();
+            if (alignedEnds.Count >= 2)
             {
-                end = consensusEnd + IntroConsensusEndTrimOvershootSeconds;
+                var peerEnd = CandidateDensityVoting.Median(alignedEnds);
+                if (end > peerEnd + IntroConsensusEndTrimOvershootSeconds)
+                {
+                    end = peerEnd;
+                }
             }
+        }
+
+        var consensusEnd = consensus.MedianStart + consensus.MedianDuration;
+        if (!consensus.UseDurationOnly
+            && Math.Abs(start - consensus.MedianStart) <= IntroConsensusAgreementSeconds
+            && end > consensusEnd + IntroConsensusEndTrimOvershootSeconds)
+        {
+            end = consensusEnd;
         }
 
         if (end - start > consensus.MedianDuration * IntroConsensusMaxDurationMultiplier)
@@ -303,13 +350,10 @@ public static class SeasonCandidateConsistency
             end = start + consensus.MedianDuration;
         }
 
-        if (consensus.UseDurationOnly)
+        if (consensus.UseDurationOnly
+            && end > start + consensus.MedianDuration + IntroConsensusEndTrimOvershootSeconds)
         {
-            var durationCapEnd = start + consensus.MedianDuration + IntroConsensusEndTrimOvershootSeconds;
-            if (end > durationCapEnd)
-            {
-                end = durationCapEnd;
-            }
+            end = start + consensus.MedianDuration;
         }
 
         return end > start ? new TimeRangeSeconds(start, end) : intro;

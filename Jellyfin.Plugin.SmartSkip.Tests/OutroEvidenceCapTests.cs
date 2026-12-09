@@ -39,6 +39,6 @@ public sealed class OutroEvidenceCapTests
             selectedVoteCount: 2,
             options);
         Assert.True(trimmed.Valid);
-        Assert.InRange(trimmed.End, 106, 111);
+        Assert.InRange(trimmed.End, 105, 107);
     }
 }
