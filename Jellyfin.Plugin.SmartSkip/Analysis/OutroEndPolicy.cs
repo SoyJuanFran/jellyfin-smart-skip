@@ -8,8 +8,10 @@ namespace Jellyfin.Plugin.SmartSkip.Analysis;
 public static class OutroEndPolicy
 {
     public const double TailExtensionCapSeconds = 10;
-    private const double ContinuousTailEvidenceSeconds = 12.0;
+    private const double ContinuousTailEvidenceSeconds = 13.0;
     private const double PreviewBlocksTailExtensionSeconds = 3.0;
+    private const double ChapterEndAtFileToleranceSeconds = 0.05;
+    private const double ChromaprintEofGapMatchMaxSeconds = 15.0;
 
     public static TimeRangeSeconds Apply(
         TimeRangeSeconds outro,
@@ -60,10 +62,19 @@ public static class OutroEndPolicy
     public static double ResolveMatchedCreditsEnd(
         TimeRangeSeconds chromaprintCredits,
         TimeRangeSeconds? chapterCredits,
-        TimeRangeSeconds combinedBeforeClamp)
+        TimeRangeSeconds combinedBeforeClamp,
+        double runtimeSeconds = 0)
     {
         if (chromaprintCredits.Valid && chapterCredits is { Valid: true })
         {
+            if (runtimeSeconds > 0
+                && chapterCredits.End >= runtimeSeconds - ChapterEndAtFileToleranceSeconds
+                && runtimeSeconds - chromaprintCredits.End > ReferenceScoring.HarmfulLateEndSeconds
+                && runtimeSeconds - chromaprintCredits.End <= ChromaprintEofGapMatchMaxSeconds)
+            {
+                return runtimeSeconds;
+            }
+
             return chapterCredits.End > chromaprintCredits.End + ReferenceScoring.HarmfulLateEndSeconds
                 ? chromaprintCredits.End
                 : Math.Max(chromaprintCredits.End, Math.Min(chapterCredits.End, chromaprintCredits.End + TailExtensionCapSeconds));

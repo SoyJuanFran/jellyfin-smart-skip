@@ -223,3 +223,9 @@ Changes: preview-anchored black-only rejection; clamp black/combined start to we
 | Super S S1E3/E16/E17 intro | Referencia **correcta** | IS fines **~106 s** alineados entre episodios; nuestros **~111 s** (overshoot fingerprint compartido). |
 
 **Gate (`797c326`):** skipped **0**, harmful **13**, `VS_BEST: NO_SERIES_WORSE`, harmful &lt; best **14** → **commit+push**, `best.txt` **797c326**.
+
+### Iter r10 (2026-12-09) — outro EOF tail cap
+
+**Tarea A (outro vs 12.4.0.2):** Episodios con fin de outro **&gt;5 s** respecto a IS: Cyberpunk **S2E3/S2E8** (Chapter; cola **10.7–14.8 s**; fin capado por `ResolveMatchedCreditsEnd` + `TailExtensionCapSeconds` **10**), Arcane **S2E3** (Combined; cola **12.9 s**; EOF r9 no aplica porque `outro.End` &lt; `runtime−12`), INVENCIBLE **S1E5/S2E5/S4E1** (Chapter/Combined; cola **13–15 s**). S1E3 Arcane sigue fin recortado (no es cola EOF). **Causa común:** cola post-capítulo/fingerprint **&gt;10 s** sin extensión al EOF. Prototipo cap global **15** → regresión masiva Vinland S2 (preview **Avance** + cola ≤15 s). **Fix:** `ResolveMatchedCreditsEnd` extiende a `runtime` si capítulo Credits llega al EOF y chromaprint queda ≤**15 s** antes; `ContinuousTailEvidenceSeconds` **13** solo para ruta black/combined en cola.
+
+**Tarea B (intro fin Super S / INVENCIBLE S1E7):** ffmpeg `blackframe` (85 %, ±8 s del fin mediano de intro) en Super S **S1E3** sin negro útil; **S1E16** negro ~**112.5 s** (IS **106 s**) — snap no alcanzaría ≤5 s; sin capítulos OP. INVENCIBLE S1E7: cold-open compartido (r9). **Sin cambio de código** (evidencia insuficiente).

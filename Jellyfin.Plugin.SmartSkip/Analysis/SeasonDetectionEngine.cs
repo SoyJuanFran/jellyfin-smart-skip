@@ -455,7 +455,8 @@ public sealed class SeasonDetectionEngine
                     var matchedEnd = OutroEndPolicy.ResolveMatchedCreditsEnd(
                         chromaprintCredits,
                         chapterCredits,
-                        combinedBeforeClamp);
+                        combinedBeforeClamp,
+                        episode.RuntimeSeconds);
                     credits = CreditsSegmentMerge.ClipOutroEndAtPreview(credits, previewStart, episode.RuntimeSeconds);
                     var blackFrameCreditsEvidence = creditsSource
                         is SegmentDetectionSource.BlackFrame

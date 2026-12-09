@@ -50,6 +50,15 @@ public sealed class OutroEndPolicyTests
     }
 
     [Fact]
+    public void ResolveMatchedCreditsEnd_extends_to_runtime_when_chapter_credits_span_eof()
+    {
+        var chroma = new TimeRangeSeconds(1496, 1682);
+        var chapter = new TimeRangeSeconds(1496, 1693);
+        var matched = OutroEndPolicy.ResolveMatchedCreditsEnd(chroma, chapter, chapter, runtimeSeconds: 1693);
+        Assert.Equal(1693, matched, 1);
+    }
+
+    [Fact]
     public void Apply_black_tail_does_not_extend_past_preview_chapter()
     {
         var outro = new TimeRangeSeconds(900, 1195);
