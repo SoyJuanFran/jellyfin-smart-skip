@@ -12,6 +12,7 @@ public sealed class PluginConfiguration : BasePluginConfiguration
         SkipKey = "S";
         SkipIntroWithKey = true;
         SkipCreditsWithKey = true;
+        ShowSkipButton = true;
         AutoSkipIntro = false;
         AutoSkipCredits = false;
         DetectIntros = true;
@@ -29,6 +30,7 @@ public sealed class PluginConfiguration : BasePluginConfiguration
     public string SkipKey { get; set; }
     public bool SkipIntroWithKey { get; set; }
     public bool SkipCreditsWithKey { get; set; }
+    public bool ShowSkipButton { get; set; }
     public bool AutoSkipIntro { get; set; }
     public bool AutoSkipCredits { get; set; }
     public bool DetectIntros { get; set; }

@@ -54,7 +54,7 @@ public sealed class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     internal string BuildScriptTag()
     {
-        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "12.4.0.3";
+        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "12.4.0.4";
         var stamp = Uri.EscapeDataString(GetClientConfigStamp());
         return $"<script plugin=\"{Name}\" version=\"{version}\" src=\"../SmartSkip/client.js?v={version}-{stamp}\" defer></script>";
     }
@@ -63,7 +63,7 @@ public sealed class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     {
         var cfg = Configuration;
         return FormattableString.Invariant(
-            $"{cfg.SkipKey}|{cfg.SkipIntroWithKey}|{cfg.SkipCreditsWithKey}|{cfg.AutoSkipIntro}|{cfg.AutoSkipCredits}");
+            $"{cfg.SkipKey}|{cfg.SkipIntroWithKey}|{cfg.SkipCreditsWithKey}|{cfg.ShowSkipButton}|{cfg.AutoSkipIntro}|{cfg.AutoSkipCredits}");
     }
 
     internal static string? ReadEmbeddedWebResource(string fileName)

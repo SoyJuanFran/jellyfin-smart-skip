@@ -61,3 +61,17 @@ test('resolvePositionSeconds uses video time plus offset', () => {
     assert.strictEqual(helpers.resolvePositionSeconds(video, 3600), 2450);
     assert.strictEqual(helpers.resolvePositionSeconds(video, 1200), 50);
 });
+
+test('keyMatchesConfig supports Space Enter and arrows', () => {
+    assert.strictEqual(helpers.keyMatchesConfig({ key: ' ', repeat: false }, 'Space'), true);
+    assert.strictEqual(helpers.keyMatchesConfig({ key: 'Enter', repeat: false }, 'Enter'), true);
+    assert.strictEqual(helpers.keyMatchesConfig({ key: 'ArrowRight', repeat: false }, 'ArrowRight'), true);
+    assert.strictEqual(helpers.keyMatchesConfig({ key: 's', repeat: false }, 'S'), true);
+    assert.strictEqual(helpers.keyMatchesConfig({ key: 'x', repeat: false }, 'S'), false);
+});
+
+test('formatKeyForLabel', () => {
+    assert.strictEqual(helpers.formatKeyForLabel('Space'), 'Space');
+    assert.strictEqual(helpers.formatKeyForLabel('s'), 'S');
+    assert.strictEqual(helpers.formatKeyForLabel('ArrowLeft'), 'ArrowLeft');
+});

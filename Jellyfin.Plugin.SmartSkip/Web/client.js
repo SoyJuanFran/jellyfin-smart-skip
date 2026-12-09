@@ -8,12 +8,15 @@
     var TicksPerSecond = 10000000;
 
     var config = {
-        skipKey: 's',
+        skipKey: 'S',
         skipIntroWithKey: true,
         skipCreditsWithKey: true,
+        showSkipButton: true,
         autoSkipIntro: false,
         autoSkipCredits: false
     };
+
+    var osdButton = null;
 
     var segmentCache = {};
     var autoSkipped = {};
@@ -38,6 +41,8 @@
         outroSkipAction: outroSkipAction,
         dedupeSegments: dedupeSegments,
         keyMatchesConfig: keyMatchesConfig,
+        formatKeyForLabel: formatKeyForLabel,
+        storedKeyToEventKey: storedKeyToEventKey,
         playbackPositionOffset: playbackPositionOffset,
         resolvePositionSeconds: resolvePositionSeconds,
         isTextLikeInput: isTextLikeInput,
@@ -68,6 +73,28 @@
         return normalizeItemId(raw);
     }
 
+    function storedKeyToEventKey(skipKey) {
+        var s = String(skipKey || 'S');
+        if (s.toLowerCase() === 'space') {
+            return ' ';
+        }
+        if (s.length === 1) {
+            return s.toLowerCase();
+        }
+        return s;
+    }
+
+    function formatKeyForLabel(skipKey) {
+        var s = String(skipKey || 'S');
+        if (s.toLowerCase() === 'space') {
+            return 'Space';
+        }
+        if (s.length === 1) {
+            return s.toUpperCase();
+        }
+        return s;
+    }
+
     function keyMatchesConfig(event, skipKey) {
         if (event.repeat) {
             return false;
@@ -75,7 +102,11 @@
         if (event.ctrlKey || event.altKey || event.metaKey) {
             return false;
         }
-        return String(event.key).toLowerCase() === String(skipKey || 's').toLowerCase();
+        var want = storedKeyToEventKey(skipKey);
+        if (want.length === 1) {
+            return String(event.key).toLowerCase() === want;
+        }
+        return event.key === want;
     }
 
     function inSegment(position, segments, type) {
@@ -171,9 +202,10 @@
             dataType: 'json'
         }).then(function (resp) {
             if (resp) {
-                config.skipKey = String(resp.skipKey || 'S').toLowerCase();
+                config.skipKey = String(resp.skipKey || 'S');
                 config.skipIntroWithKey = resp.skipIntroWithKey !== false;
                 config.skipCreditsWithKey = resp.skipCreditsWithKey !== false;
+                config.showSkipButton = resp.showSkipButton !== false;
                 config.autoSkipIntro = !!resp.autoSkipIntro;
                 config.autoSkipCredits = !!resp.autoSkipCredits;
             }
@@ -239,25 +271,17 @@
         if (!client) {
             return Promise.resolve([]);
         }
-        var queries = ['includeSegmentTypes=Intro', 'includeSegmentTypes=Outro'].join('&');
-        var jellyfinReq = client.ajax({
-            url: client.getUrl('MediaSegments/' + itemId + '?' + queries),
-            type: 'GET',
-            dataType: 'json'
-        }).catch(function () { return []; });
-        var pluginReq = client.ajax({
+        return client.ajax({
             url: client.getUrl('SmartSkip/Segments/' + itemId),
             type: 'GET',
             dataType: 'json'
-        }).catch(function () { return []; });
-        return Promise.all([jellyfinReq, pluginReq]).then(function (parts) {
-            var merged = [];
-            parts.forEach(function (part) {
-                merged = merged.concat(normalizeSegmentsPayload(part));
-            });
-            merged = dedupeSegments(merged);
+        }).then(function (part) {
+            var merged = dedupeSegments(normalizeSegmentsPayload(part));
             segmentCache[norm] = merged;
             return merged;
+        }).catch(function () {
+            segmentCache[norm] = [];
+            return [];
         });
     }
 
@@ -408,6 +432,61 @@
         }
     }
 
+    function ensureOsdButton() {
+        if (osdButton) {
+            return osdButton;
+        }
+        osdButton = document.createElement('button');
+        osdButton.type = 'button';
+        osdButton.className = 'emby-button raised button-submit smart-skip-segment-button';
+        osdButton.style.cssText = 'display:none;position:fixed;right:2%;bottom:5.25em;z-index:100002;font-size:108%;padding:0.55em 1.15em;pointer-events:auto;box-shadow:0 2px 8px rgba(0,0,0,0.45);';
+        osdButton.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            var video = getVideoElement();
+            if (!video) {
+                return;
+            }
+            var segments = cachedSegmentsForCurrentItem();
+            if (!segments) {
+                return;
+            }
+            var position = resolvePositionSeconds(video, runtimeSeconds(video));
+            var intro = config.skipIntroWithKey && inSegment(position, segments, 'Intro');
+            var outro = config.skipCreditsWithKey && inSegment(position, segments, 'Outro');
+            if (!intro && !outro) {
+                return;
+            }
+            performSkip(intro, outro, video);
+        });
+        document.body.appendChild(osdButton);
+        return osdButton;
+    }
+
+    function updateOsdButton(video, segments, position) {
+        if (!config.showSkipButton || !video || !segments) {
+            if (osdButton) {
+                osdButton.style.display = 'none';
+            }
+            return;
+        }
+        var intro = config.skipIntroWithKey && inSegment(position, segments, 'Intro');
+        var outro = config.skipCreditsWithKey && inSegment(position, segments, 'Outro');
+        var btn = ensureOsdButton();
+        var keyHint = ' (' + formatKeyForLabel(config.skipKey) + ')';
+        if (intro) {
+            btn.textContent = 'Skip Intro' + keyHint;
+            btn.style.display = '';
+            return;
+        }
+        if (outro) {
+            btn.textContent = 'Skip Credits' + keyHint;
+            btn.style.display = '';
+            return;
+        }
+        btn.style.display = 'none';
+    }
+
     function performSkip(intro, outro, video) {
         var runtime = runtimeSeconds(video);
         if (intro) {
@@ -467,6 +546,9 @@
     function pollPlayback() {
         var video = getVideoElement();
         if (!video) {
+            if (osdButton) {
+                osdButton.style.display = 'none';
+            }
             return;
         }
         attachSessionRefreshOnVideo(video);
@@ -489,17 +571,21 @@
             refreshSession(false);
         }
 
-        if (!config.autoSkipIntro && !config.autoSkipCredits) {
-            return;
-        }
         if (!playback.itemId) {
             return;
         }
+        var position = resolvePositionSeconds(video, runtimeSeconds(video));
         var segments = segmentCache[playback.itemId];
+        updateOsdButton(video, segments || null, position);
         if (!segments) {
             return;
         }
-        var position = resolvePositionSeconds(video, runtimeSeconds(video));
+
+        var autoIntro = config.autoSkipIntro && config.skipIntroWithKey;
+        var autoCredits = config.autoSkipCredits && config.skipCreditsWithKey;
+        if (!autoIntro && !autoCredits) {
+            return;
+        }
         var stateKey = playback.itemId;
         if (!autoSkipped[stateKey]) {
             resetAutoSkipForItem(stateKey);
@@ -507,7 +593,7 @@
         var st = autoSkipped[stateKey];
         var runtime = runtimeSeconds(video);
 
-        if (config.autoSkipIntro) {
+        if (autoIntro) {
             var intro = inSegment(position, segments, 'Intro');
             if (intro) {
                 if (position < intro.start && st.intro) {
@@ -522,7 +608,7 @@
             }
         }
 
-        if (config.autoSkipCredits) {
+        if (autoCredits) {
             var outro = inSegment(position, segments, 'Outro');
             if (outro) {
                 if (st.outro && position < outro.start && position < st.outroEnd - 1) {

@@ -12,6 +12,9 @@ public sealed class ConfigDefaultsTests
     {
         var cfg = new PluginConfiguration();
         Assert.Equal("S", cfg.SkipKey);
+        Assert.True(cfg.SkipIntroWithKey);
+        Assert.True(cfg.SkipCreditsWithKey);
+        Assert.True(cfg.ShowSkipButton);
         Assert.True(cfg.PublishMediaSegments);
         Assert.True(cfg.AnalyzeNewContent);
         Assert.Equal(1, cfg.ClampedMaxParallelism);

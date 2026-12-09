@@ -13,13 +13,15 @@ for HTTP 200 HTML responses. Disable via `DisableScriptInjectionMiddleware` in p
 | Method | Path | Auth |
 |--------|------|------|
 | GET | `client.js` | Anonymous (`Cache-Control: no-cache`) |
-| GET | `ClientConfig` | Authenticated user |
+| GET | `ClientConfig` | Authenticated user (`skipKey`, intro/credits enable, `showSkipButton`, auto-skip) |
 | GET | `Segments/{itemId}` | User |
 | GET | `Series/{seriesId}/Segments` | Admin — every episode with intro/outro seconds (null if none) |
 | POST | `Analyze?seriesId&seasonId&force` | Admin (202) |
 | GET | `Status` | User |
 
 Published segments: `IMediaSegmentManager.RunSegmentPluginProviders` when `PublishMediaSegments` is true. Provider name: **Smart Skip**. Types: Intro, Outro, Preview, Recap (from chapter detection).
+
+**Web client skip** (`Web/client.js`): fetches **only** `GET SmartSkip/Segments/{itemId}` (not `MediaSegments/`). Intro/credits enable toggles gate manual skip, OSD button, and auto-skip. OSD button: bottom-right above controls (`smart-skip-segment-button`).
 
 ## Detection
 

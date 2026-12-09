@@ -22,5 +22,10 @@ public sealed class ClientScriptTests
         Assert.Contains(", true)", script, StringComparison.Ordinal);
         Assert.DoesNotContain("getCurrentItemId", script, StringComparison.Ordinal);
         Assert.Contains("window.SmartSkip._test", script, StringComparison.Ordinal);
+        Assert.Contains("SmartSkip/Segments/", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("MediaSegments/", script, StringComparison.Ordinal);
+        Assert.Contains("skipIntroWithKey", script, StringComparison.Ordinal);
+        Assert.Contains("showSkipButton", script, StringComparison.Ordinal);
+        Assert.Contains("smart-skip-segment-button", script, StringComparison.Ordinal);
     }
 }

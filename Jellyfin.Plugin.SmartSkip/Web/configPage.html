@@ -4,20 +4,29 @@
         <form id="SmartSkipConfigForm">
             <h2>Smart Skip</h2>
 
+            <h3 class="checkboxListLabel">Skip controls</h3>
+            <p class="fieldDescription">Playback skip key and on-screen button apply in the Jellyfin web player only.</p>
+
             <div class="inputContainer">
-                <label class="inputLabel" for="SkipKeyCapture">Skip key (press a key)</label>
+                <label class="inputLabel" for="SkipKeyCapture">Skip key (click here and press a key)</label>
                 <input id="SkipKeyCapture" is="emby-input" type="text" readonly placeholder="Press a key…" />
+                <div class="fieldDescription">Default S. Space, Enter, and arrow keys are supported.</div>
                 <button is="emby-button" type="button" class="raised block" id="ResetSkipKey">Reset to S</button>
             </div>
 
             <div class="checkboxContainer">
                 <label><input id="SkipIntroWithKey" type="checkbox" is="emby-checkbox" />
-                    <span>Skip intros with the key</span></label>
+                    <span>Enable intro skip</span></label>
             </div>
             <div class="checkboxContainer">
                 <label><input id="SkipCreditsWithKey" type="checkbox" is="emby-checkbox" />
-                    <span>Skip credits with the key</span></label>
+                    <span>Enable credits/outro skip</span></label>
             </div>
+            <div class="checkboxContainer">
+                <label><input id="ShowSkipButton" type="checkbox" is="emby-checkbox" />
+                    <span>Show on-screen skip button during segments</span></label>
+            </div>
+
             <div class="checkboxContainer">
                 <label><input id="AutoSkipIntro" type="checkbox" is="emby-checkbox" />
                     <span>Auto-skip intros</span></label>
@@ -48,7 +57,7 @@
             </div>
             <div class="checkboxContainer">
                 <label><input id="PublishMediaSegments" type="checkbox" is="emby-checkbox" />
-                    <span>Publish segments to Jellyfin</span></label>
+                    <span>Publish Smart Skip segments to Jellyfin Media Segments (for other clients)</span></label>
             </div>
 
             <div class="inputContainer">
@@ -113,6 +122,7 @@
                     document.getElementById("SkipKeyCapture").value = cfg.SkipKey || "S";
                     document.getElementById("SkipIntroWithKey").checked = cfg.SkipIntroWithKey !== false;
                     document.getElementById("SkipCreditsWithKey").checked = cfg.SkipCreditsWithKey !== false;
+                    document.getElementById("ShowSkipButton").checked = cfg.ShowSkipButton !== false;
                     document.getElementById("AutoSkipIntro").checked = !!cfg.AutoSkipIntro;
                     document.getElementById("AutoSkipCredits").checked = !!cfg.AutoSkipCredits;
                     document.getElementById("DetectIntros").checked = cfg.DetectIntros !== false;
@@ -129,10 +139,27 @@
                 });
             });
 
+            function captureSkipKeyFromEvent(e) {
+                if (e.key === " ") {
+                    return "Space";
+                }
+                if (e.key === "Enter") {
+                    return "Enter";
+                }
+                if (e.key && e.key.indexOf("Arrow") === 0) {
+                    return e.key;
+                }
+                if (e.key && e.key.length === 1) {
+                    return e.key.toUpperCase();
+                }
+                return null;
+            }
+
             document.getElementById("SkipKeyCapture").addEventListener("keydown", function (e) {
                 e.preventDefault();
-                if (e.key && e.key.length === 1) {
-                    this.value = e.key.toUpperCase();
+                var captured = captureSkipKeyFromEvent(e);
+                if (captured) {
+                    this.value = captured;
                 }
             });
             document.getElementById("ResetSkipKey").addEventListener("click", function () {
@@ -146,6 +173,7 @@
                     cfg.SkipKey = document.getElementById("SkipKeyCapture").value || "S";
                     cfg.SkipIntroWithKey = document.getElementById("SkipIntroWithKey").checked;
                     cfg.SkipCreditsWithKey = document.getElementById("SkipCreditsWithKey").checked;
+                    cfg.ShowSkipButton = document.getElementById("ShowSkipButton").checked;
                     cfg.AutoSkipIntro = document.getElementById("AutoSkipIntro").checked;
                     cfg.AutoSkipCredits = document.getElementById("AutoSkipCredits").checked;
                     cfg.DetectIntros = document.getElementById("DetectIntros").checked;

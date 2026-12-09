@@ -58,6 +58,7 @@ public sealed class SmartSkipController : ControllerBase
             skipKey = cfg.SkipKey,
             skipIntroWithKey = cfg.SkipIntroWithKey,
             skipCreditsWithKey = cfg.SkipCreditsWithKey,
+            showSkipButton = cfg.ShowSkipButton,
             autoSkipIntro = cfg.AutoSkipIntro,
             autoSkipCredits = cfg.AutoSkipCredits,
         });

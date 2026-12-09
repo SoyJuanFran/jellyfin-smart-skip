@@ -22,13 +22,13 @@ keyboard skip in the web client.
 
 Open **Dashboard → Plugins → Smart Skip**:
 
-- Choose libraries, detection toggles, **Use chapter markers**, and FFmpeg parallelism.
-- **Skip key** — click the field and press the key you want (default `S`).
-- **Skip intro / credits with key** and **auto-skip** toggles (auto-skip is off by default).
+- **Skip controls** (top): **Skip key** (default `S`; Space, Enter, and arrow keys work), **Enable intro skip**, **Enable credits/outro skip** (off disables key and auto-skip for that type), **Show on-screen skip button**, plus **auto-skip** toggles (auto-skip off by default).
+- Detection, **Publish Smart Skip segments to Jellyfin Media Segments (for other clients)**, libraries, and FFmpeg parallelism below.
 
 ## How skipping works
 
-- The key is handled only when the playhead is inside an **Intro** or **Outro** segment; otherwise the event is left alone.
+- The web client loads segments from **Smart Skip only** (`/SmartSkip/Segments`); it does not merge Jellyfin’s shared Media Segments API (so Intro Skipper segments are not used for web skip).
+- The key and on-screen button work only when the playhead is inside a Smart Skip **Intro** or **Outro** segment; otherwise the event is left alone.
 - **Intro** → seek to the end of the segment.
 - **Outro** → if the segment reaches the last ~3 seconds of the episode, go to the **next episode**; otherwise seek to the end of the credits.
 - Auto-skip uses the same rules once per segment per playback until you change the item or seek back into a segment after an auto-skip.
@@ -39,7 +39,7 @@ Open **Dashboard → Plugins → Smart Skip**:
 
 ## Using alongside Intro Skipper
 
-If both plugins are installed, turn off **Publish segments to Jellyfin** in one of them (for example Intro Skipper) to avoid duplicate `Intro`/`Outro` segments in the API.
+If both plugins are installed, turn off **Publish Smart Skip segments to Jellyfin Media Segments** in one of them (or in Intro Skipper) to avoid duplicate `Intro`/`Outro` segments for other clients. Web playback skip still uses Smart Skip’s own segment store.
 
 ## Mobile and TV apps
 
