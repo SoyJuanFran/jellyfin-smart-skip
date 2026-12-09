@@ -169,6 +169,18 @@ public sealed class SeasonDetectionEngine
                     }
                 }
 
+                if (intro.Valid
+                    && medianIntroDuration > 0
+                    && policy.UseChapterMarkers)
+                {
+                    intro = SeasonCandidateConsistency.SnapIntroEndNearSeasonMedianBoundary(
+                        intro,
+                        medianIntroDuration,
+                        medianIntroStart,
+                        episode.Chapters,
+                        options);
+                }
+
                 if (intro.Valid)
                 {
                     var merged = ChromaprintFingerprintComparer.MergeIntroCandidates([intro], options);
@@ -445,7 +457,15 @@ public sealed class SeasonDetectionEngine
                         chapterCredits,
                         combinedBeforeClamp);
                     credits = CreditsSegmentMerge.ClipOutroEndAtPreview(credits, previewStart, episode.RuntimeSeconds);
-                    credits = OutroEndPolicy.Apply(credits, matchedEnd, previewStart, episode.RuntimeSeconds);
+                    var blackFrameCreditsEvidence = creditsSource
+                        is SegmentDetectionSource.BlackFrame
+                        or SegmentDetectionSource.Combined;
+                    credits = OutroEndPolicy.Apply(
+                        credits,
+                        matchedEnd,
+                        previewStart,
+                        episode.RuntimeSeconds,
+                        blackFrameCreditsEvidence);
 
                     segments.Add(new DetectionSegmentResult
                     {
@@ -471,7 +491,78 @@ public sealed class SeasonDetectionEngine
             results[episode.ItemId] = segments;
         }
 
+        if (medianCreditsSegmentDuration <= 0)
+        {
+            RetrimTailBlackOutrosBySeasonMedian(episodes, results);
+        }
+
         return results;
+    }
+
+    private static void RetrimTailBlackOutrosBySeasonMedian(
+        IReadOnlyList<SeasonEpisodeMedia> episodes,
+        Dictionary<Guid, List<DetectionSegmentResult>> results)
+    {
+        const double atFileTailToleranceSeconds = 12.0;
+        var tailLengths = new List<double>();
+        foreach (var episode in episodes)
+        {
+            if (!results.TryGetValue(episode.ItemId, out var segments))
+            {
+                continue;
+            }
+
+            var outro = segments.FirstOrDefault(segment => segment.Type == "Outro");
+            if (outro is null || outro.Source != SegmentDetectionSource.BlackFrame)
+            {
+                continue;
+            }
+
+            if (outro.EndSeconds >= episode.RuntimeSeconds - atFileTailToleranceSeconds)
+            {
+                tailLengths.Add(episode.RuntimeSeconds - outro.StartSeconds);
+            }
+        }
+
+        if (tailLengths.Count < 2)
+        {
+            return;
+        }
+
+        var medianTailLength = CandidateDensityVoting.Median(tailLengths);
+        if (medianTailLength <= 0)
+        {
+            return;
+        }
+
+        foreach (var episode in episodes)
+        {
+            if (!results.TryGetValue(episode.ItemId, out var segments))
+            {
+                continue;
+            }
+
+            var outroIndex = segments.FindIndex(segment => segment.Type == "Outro");
+            if (outroIndex < 0)
+            {
+                continue;
+            }
+
+            var outro = segments[outroIndex];
+            if (outro.Source != SegmentDetectionSource.BlackFrame
+                || outro.EndSeconds < episode.RuntimeSeconds - atFileTailToleranceSeconds)
+            {
+                continue;
+            }
+
+            var impliedStart = episode.RuntimeSeconds - medianTailLength;
+            if (outro.StartSeconds >= impliedStart - ReferenceScoring.HarmfulEarlyStartSeconds)
+            {
+                continue;
+            }
+
+            outro.StartSeconds = impliedStart;
+        }
     }
 
     private static Dictionary<Guid, List<TimeRangeSeconds>> BuildIntroCandidates(

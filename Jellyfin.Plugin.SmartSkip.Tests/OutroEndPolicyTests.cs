@@ -34,4 +34,32 @@ public sealed class OutroEndPolicyTests
 
         Assert.Equal(1200, clamped.End, 1);
     }
+
+    [Fact]
+    public void Apply_extends_black_tail_outro_to_runtime_instead_of_fingerprint_cap()
+    {
+        var outro = new TimeRangeSeconds(900, 1195);
+        var clamped = OutroEndPolicy.Apply(
+            outro,
+            matchedCreditsEndSeconds: 1180,
+            previewChapterStartSeconds: null,
+            runtimeSeconds: 1200,
+            blackFrameCreditsEvidence: true);
+
+        Assert.Equal(1200, clamped.End, 1);
+    }
+
+    [Fact]
+    public void Apply_black_tail_does_not_extend_past_preview_chapter()
+    {
+        var outro = new TimeRangeSeconds(900, 1195);
+        var clamped = OutroEndPolicy.Apply(
+            outro,
+            matchedCreditsEndSeconds: 1180,
+            previewChapterStartSeconds: 1185,
+            runtimeSeconds: 1200,
+            blackFrameCreditsEvidence: true);
+
+        Assert.InRange(clamped.End, 1179, 1186);
+    }
 }

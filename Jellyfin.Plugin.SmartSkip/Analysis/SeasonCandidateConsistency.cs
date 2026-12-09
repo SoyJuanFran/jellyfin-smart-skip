@@ -27,6 +27,8 @@ public static class SeasonCandidateConsistency
     private const double CreditsSegmentEndTrimOvershootSeconds = 5.0;
     private const double CreditsSegmentDurationMaxMultiplier = 1.35;
     private const double CreditsAtFileTailToleranceSeconds = 12.0;
+    private const double IntroMedianEndSnapWindowSeconds = 8.0;
+    private const double IntroMedianEndOvershootBeforeSnapSeconds = 5.0;
 
     public static TimeRangeSeconds RefineCreditsSelection(
         TimeRangeSeconds selected,
@@ -626,6 +628,50 @@ public static class SeasonCandidateConsistency
         }
 
         return intro;
+    }
+
+    public static TimeRangeSeconds SnapIntroEndNearSeasonMedianBoundary(
+        TimeRangeSeconds intro,
+        double seasonMedianIntroDuration,
+        double seasonMedianIntroStart,
+        IReadOnlyList<EpisodeChapter>? chapters,
+        FingerprintComparisonOptions options)
+    {
+        if (!intro.Valid || seasonMedianIntroDuration <= 0)
+        {
+            return intro;
+        }
+
+        var alignedToSeasonStart = Math.Abs(intro.Start - seasonMedianIntroStart)
+            <= IntroConsensusStartSpreadForDurationOnlySeconds;
+        var targetEnd = alignedToSeasonStart
+            ? seasonMedianIntroStart + seasonMedianIntroDuration
+            : intro.Start + seasonMedianIntroDuration;
+        if (intro.End <= targetEnd + IntroMedianEndOvershootBeforeSnapSeconds)
+        {
+            return intro;
+        }
+
+        if (chapters is not { Count: > 0 })
+        {
+            return intro;
+        }
+
+        var windowLow = targetEnd - IntroMedianEndSnapWindowSeconds;
+        var boundary = chapters
+            .Select(chapter => chapter.StartSeconds)
+            .Where(time => time >= windowLow
+                && time <= intro.End
+                && time - intro.Start >= options.MinimumIntroDuration)
+            .OrderBy(time => Math.Abs(time - targetEnd))
+            .FirstOrDefault();
+        if (boundary <= intro.Start
+            || intro.End <= boundary + IntroConsensusEndTrimOvershootSeconds)
+        {
+            return intro;
+        }
+
+        return new TimeRangeSeconds(intro.Start, boundary);
     }
 
     public static TimeRangeSeconds TrimColdOpenFingerprintOvershoot(
