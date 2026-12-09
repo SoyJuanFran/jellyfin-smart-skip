@@ -91,7 +91,7 @@ public sealed class SeasonDetectionEngine
             if (policy.DetectIntros)
             {
                 TimeRangeSeconds? chapterIntro = policy.UseChapterMarkers
-                    ? _chapterAnalyzer.ResolveIntroFromChapters(episode.Chapters, episode.RuntimeSeconds, options)
+                    ? _chapterAnalyzer.ResolveIntroFromChapters(episode.Chapters ?? [], episode.RuntimeSeconds, options)
                     : null;
                 TimeRangeSeconds intro;
                 SegmentDetectionSource introSource;
@@ -137,19 +137,11 @@ public sealed class SeasonDetectionEngine
                             options,
                             validIntroPass1);
                     }
-                    else if (intro.Start <= 1
-                        && consensusIntroDuration is double logoDuration
-                        && logoDuration > 0
-                        && logoDuration <= 16
-                        && intro.End > intro.Start + logoDuration + 3)
-                    {
-                        intro = new TimeRangeSeconds(intro.Start, intro.Start + logoDuration);
-                    }
-                    else if (intro.Start <= 1
-                        && intro.End > ReferenceScoring.HarmfulLateEndSeconds + 10)
-                    {
-                        intro = new TimeRangeSeconds(intro.Start, 10 + ReferenceScoring.HarmfulLateEndSeconds);
-                    }
+                }
+
+                if (intro.Valid)
+                {
+                    intro = SeasonCandidateConsistency.TrimColdOpenFingerprintOvershoot(intro, episodeIntroCandidates);
                 }
 
                 if (intro.Valid)
@@ -175,10 +167,10 @@ public sealed class SeasonDetectionEngine
             if (policy.DetectCredits)
             {
                 var previewFromChapter = policy.UseChapterMarkers
-                    ? _chapterAnalyzer.ResolvePreviewFromChapters(episode.Chapters, episode.RuntimeSeconds, options)
+                    ? _chapterAnalyzer.ResolvePreviewFromChapters(episode.Chapters ?? [], episode.RuntimeSeconds, options)
                     : null;
                 var recapFromChapter = policy.UseChapterMarkers
-                    ? _chapterAnalyzer.ResolveRecapFromChapters(episode.Chapters, episode.RuntimeSeconds, options)
+                    ? _chapterAnalyzer.ResolveRecapFromChapters(episode.Chapters ?? [], episode.RuntimeSeconds, options)
                     : null;
 
                 if (recapFromChapter is { Valid: true })
@@ -193,12 +185,14 @@ public sealed class SeasonDetectionEngine
                 }
 
                 TimeRangeSeconds? chapterCredits = policy.UseChapterMarkers
-                    ? _chapterAnalyzer.ResolveCreditsFromChapters(episode.Chapters, episode.RuntimeSeconds, options)
+                    ? _chapterAnalyzer.ResolveCreditsFromChapters(episode.Chapters ?? [], episode.RuntimeSeconds, options)
                     : null;
 
                 TimeRangeSeconds chromaprintCredits = new();
+                IReadOnlyList<TimeRangeSeconds>? episodeCredCandidates = null;
                 if (creditsCandidates.TryGetValue(episode.ItemId, out var credList))
                 {
+                    episodeCredCandidates = credList;
                     var (creditsRange, creditsVotes) = ChromaprintFingerprintComparer.SelectCreditsRangeWithVotes(
                         credList,
                         episode.RuntimeSeconds,
@@ -269,7 +263,19 @@ public sealed class SeasonDetectionEngine
                             chromaprintCredits,
                             blackCredits,
                             blackLeadDensity);
-                        creditsSource = SegmentDetectionSource.Combined;
+                        if (consensusCreditsStart is > 0
+                            && credits.Start < consensusCreditsStart.Value - 30
+                            && blackCredits.Start < chromaprintCredits.Start - CreditsSegmentMerge.MaximumBlackLeadBeforeChromaprintSeconds
+                            && chromaprintCredits.Valid)
+                        {
+                            credits = chromaprintCredits;
+                            creditsSource = SegmentDetectionSource.Chromaprint;
+                        }
+                        else
+                        {
+                            creditsSource = SegmentDetectionSource.Combined;
+                        }
+
                         if (stats is not null)
                         {
                             stats.CreditsChromaprint++;
@@ -290,20 +296,48 @@ public sealed class SeasonDetectionEngine
                         var medianLength = medianCreditsLength > 0 ? (double?)medianCreditsLength : null;
                         var evidenceCreditsStart = chromaprintCredits.Valid
                             ? (double?)chromaprintCredits.Start
-                            : chapterCredits is { Valid: true } ? chapterCredits.Start : null;
+                            : chapterCredits is { Valid: true }
+                                ? chapterCredits.Start
+                                : TryWeakChromaprintCreditsStart(episodeCredCandidates, options);
+                        var previewHint = previewFromChapter?.Start
+                            ?? _chapterAnalyzer.FindFirstChapterStart(
+                                episode.Chapters ?? [],
+                                episode.RuntimeSeconds,
+                                ChapterSegmentMode.Preview,
+                                blackCredits.Start,
+                                options);
+                        var blackForPlausibility = blackCredits;
+                        if (previewHint is double previewCap
+                            && previewCap > blackCredits.Start + 5)
+                        {
+                            blackForPlausibility = new TimeRangeSeconds(
+                                blackCredits.Start,
+                                Math.Min(blackCredits.End, previewCap));
+                        }
+
                         if (!BlackFrameOnlyCreditsFilter.IsPlausible(
-                            blackCredits,
+                            blackForPlausibility,
                             episode.RuntimeSeconds,
                             medianLength,
                             consensusCreditsStart,
                             chromaprintCredits.Valid,
-                            evidenceCreditsStart))
+                            evidenceCreditsStart,
+                            previewHint,
+                            medianCreditsSegmentDuration > 0 ? medianCreditsSegmentDuration : null))
                         {
                             blackCredits = null;
                         }
 
                         if (blackCredits is { Valid: true })
                         {
+                            if (evidenceCreditsStart is double fingerprintStart
+                                && blackCredits.Start < fingerprintStart - ReferenceScoring.HarmfulEarlyStartSeconds)
+                            {
+                                blackCredits = new TimeRangeSeconds(
+                                    fingerprintStart - ReferenceScoring.HarmfulEarlyStartSeconds,
+                                    blackCredits.End);
+                            }
+
                             credits = blackCredits;
                             creditsSource = SegmentDetectionSource.BlackFrame;
                             if (stats is not null)
@@ -331,11 +365,38 @@ public sealed class SeasonDetectionEngine
                     }
                 }
 
+                if (credits.Valid
+                    && creditsSource is SegmentDetectionSource.Combined
+                        or SegmentDetectionSource.BlackFrame)
+                {
+                    credits = SeasonCandidateConsistency.TrimCreditsSegmentEnd(
+                        credits,
+                        episode.RuntimeSeconds,
+                        medianCreditsLength,
+                        consensusCreditsStart,
+                        medianCreditsSegmentDuration > 0 ? medianCreditsSegmentDuration : null);
+                }
+
+                if (credits.Valid
+                    && creditsSource is SegmentDetectionSource.BlackFrame or SegmentDetectionSource.Combined)
+                {
+                    var chromaprintEvidenceStart = chromaprintCredits.Valid
+                        ? (double?)chromaprintCredits.Start
+                        : TryWeakChromaprintCreditsStart(episodeCredCandidates, options);
+                    if (chromaprintEvidenceStart is double evidenceStart
+                        && credits.Start < evidenceStart - ReferenceScoring.HarmfulEarlyStartSeconds)
+                    {
+                        credits = new TimeRangeSeconds(
+                            evidenceStart - ReferenceScoring.HarmfulEarlyStartSeconds,
+                            credits.End);
+                    }
+                }
+
                 if (credits.Valid)
                 {
                     var previewStart = previewFromChapter?.Start
                         ?? _chapterAnalyzer.FindFirstChapterStart(
-                            episode.Chapters,
+                            episode.Chapters ?? [],
                             episode.RuntimeSeconds,
                             ChapterSegmentMode.Preview,
                             credits.Start + 1,
@@ -461,6 +522,28 @@ public sealed class SeasonDetectionEngine
         }
 
         list.Add(range);
+    }
+
+    private static double? TryWeakChromaprintCreditsStart(
+        IReadOnlyList<TimeRangeSeconds>? candidates,
+        FingerprintComparisonOptions options)
+    {
+        if (candidates is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var valid = candidates
+            .Where(range => range.Valid
+                && range.Duration >= options.MinimumCreditsDuration
+                && range.Duration <= options.MaximumCreditsDuration)
+            .ToList();
+        if (valid.Count == 0)
+        {
+            return null;
+        }
+
+        return valid.Min(range => range.Start);
     }
 }
 

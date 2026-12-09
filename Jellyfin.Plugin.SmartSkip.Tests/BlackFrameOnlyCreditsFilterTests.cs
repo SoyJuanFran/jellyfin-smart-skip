@@ -28,4 +28,18 @@ public sealed class BlackFrameOnlyCreditsFilterTests
         var black = new TimeRangeSeconds(1700, 1780);
         Assert.True(BlackFrameOnlyCreditsFilter.IsPlausible(black, 1800, 90, 1720, episodeHasChromaprintCredits: false));
     }
+
+    [Fact]
+    public void Rejects_black_only_when_start_far_before_season_median_at_preview()
+    {
+        var black = new TimeRangeSeconds(1034, 1175);
+        Assert.False(BlackFrameOnlyCreditsFilter.IsPlausible(
+            black,
+            1205,
+            90,
+            1150,
+            episodeHasChromaprintCredits: false,
+            previewChapterStartSeconds: 1175,
+            seasonMedianCreditsSegmentDurationSeconds: 24));
+    }
 }

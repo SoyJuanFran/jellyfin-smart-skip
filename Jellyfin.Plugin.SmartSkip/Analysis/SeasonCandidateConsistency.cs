@@ -84,15 +84,16 @@ public static class SeasonCandidateConsistency
         if (seasonMedianCreditsStart is > 0
             && refined.Start < seasonMedianCreditsStart - ReferenceScoring.HarmfulEarlyStartSeconds)
         {
+            var medianStart = seasonMedianCreditsStart.Value;
             var nearer = TrySelectCreditsClusterNearStart(
                 candidates,
-                seasonMedianCreditsStart.Value,
+                medianStart,
                 CreditsAlternateStartToleranceSeconds,
                 options);
             if (nearer.Valid
-                && nearer.Start >= seasonMedianCreditsStart - ReferenceScoring.HarmfulEarlyStartSeconds
-                && Math.Abs(nearer.Start - seasonMedianCreditsStart.Value)
-                    <= Math.Abs(refined.Start - seasonMedianCreditsStart.Value))
+                && nearer.Start >= medianStart - ReferenceScoring.HarmfulEarlyStartSeconds
+                && Math.Abs(nearer.Start - medianStart)
+                    <= Math.Abs(refined.Start - medianStart))
             {
                 refined = nearer;
             }
@@ -356,9 +357,44 @@ public static class SeasonCandidateConsistency
             end = shortestCandidateEnd;
         }
 
+        if (candidates is { Count: > 0 })
+        {
+            var shorterEnds = candidates
+                .Where(range => range.Valid
+                    && Math.Abs(range.Start - start) <= IntroConsensusStartSpreadForDurationOnlySeconds
+                    && range.End < end - IntroConsensusEndTrimOvershootSeconds)
+                .Select(range => range.End)
+                .ToList();
+            if (shorterEnds.Count > 0)
+            {
+                var peerMinEnd = shorterEnds.Min();
+                if (end > peerMinEnd + ReferenceScoring.HarmfulLateEndSeconds)
+                {
+                    end = peerMinEnd;
+                }
+            }
+        }
+
+        if (seasonPass1Intros is { Count: > 0 })
+        {
+            var alignedPeerEnds = seasonPass1Intros
+                .Where(range => range.Valid
+                    && Math.Abs(range.Start - start) <= IntroConsensusStartSpreadForDurationOnlySeconds)
+                .Select(range => range.End)
+                .ToList();
+            if (alignedPeerEnds.Count >= 2)
+            {
+                var peerLqEnd = CandidateDensityVoting.LowerQuartile(alignedPeerEnds);
+                if (end > peerLqEnd + ReferenceScoring.HarmfulLateEndSeconds)
+                {
+                    end = peerLqEnd;
+                }
+            }
+        }
+
         var consistentShortEnd = TryConsistentShortIntroEnd(start, candidates, seasonPass1Intros);
         if (consistentShortEnd is double peerEnd
-            && end > peerEnd + IntroConsensusEndTrimOvershootSeconds)
+            && end > peerEnd + ReferenceScoring.HarmfulLateEndSeconds)
         {
             end = peerEnd;
         }
@@ -404,28 +440,12 @@ public static class SeasonCandidateConsistency
             end = start + consensus.MedianDuration;
         }
 
-        if (start <= 1
-            && consensus.MedianDuration <= 16
-            && end > start + consensus.MedianDuration + IntroConsensusEndTrimOvershootSeconds)
+        if (start <= 1.5)
         {
-            end = start + consensus.MedianDuration;
-        }
-
-        if (start <= 1 && candidates is { Count: > 0 })
-        {
-            var logoEnds = candidates
-                .Where(range => range.Valid && range.Start <= 1.5)
-                .Select(range => range.End)
-                .ToList();
-            if (logoEnds.Count > 0)
+            var trimmed = TrimColdOpenFingerprintOvershoot(new TimeRangeSeconds(start, end), candidates);
+            if (trimmed.Valid)
             {
-                var logoCap = logoEnds.Count >= 2
-                    ? CandidateDensityVoting.LowerQuartile(logoEnds)
-                    : logoEnds.Min();
-                if (end > logoCap + IntroConsensusEndTrimOvershootSeconds)
-                {
-                    end = logoCap;
-                }
+                end = trimmed.End;
             }
         }
 
@@ -531,6 +551,35 @@ public static class SeasonCandidateConsistency
         }
 
         return best ?? new TimeRangeSeconds();
+    }
+
+    public static TimeRangeSeconds TrimColdOpenFingerprintOvershoot(
+        TimeRangeSeconds intro,
+        IReadOnlyList<TimeRangeSeconds>? candidates)
+    {
+        if (!intro.Valid || intro.Start > 1.5 || candidates is not { Count: > 0 })
+        {
+            return intro;
+        }
+
+        var logoEnds = candidates
+            .Where(range => range.Valid && range.Start <= 1.5)
+            .Select(range => range.End)
+            .ToList();
+        if (logoEnds.Count == 0)
+        {
+            return intro;
+        }
+
+        var logoCap = logoEnds.Count >= 2
+            ? CandidateDensityVoting.LowerQuartile(logoEnds)
+            : logoEnds.Min();
+        if (intro.End > logoCap + ReferenceScoring.HarmfulLateEndSeconds)
+        {
+            return new TimeRangeSeconds(intro.Start, logoCap);
+        }
+
+        return intro;
     }
 
     public static TimeRangeSeconds RefineIntroSelection(

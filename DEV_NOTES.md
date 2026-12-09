@@ -162,6 +162,12 @@ Warm-cache `D:\Apps\_ref\bench\iter\r4-*.json` scored vs `9adade7` / `0a0c2b0` b
 | Sailor Moon Super S | 39/39 | 39/39 | **39/39** | 4 | **4** |
 | Arcane | 18/18 intro; **18/18** credits | 18/18; **17/18** credits | **18/18**; **18/18** credits | 0 | **1** (S1E3 outro restored; same as 9adade7) |
 
-Unit tests: **62** passing.
+Unit tests: **64** passing.
 
-**Still open:** Super S S1E1 outro; Shippuden S13E6/S22 outros; Naruto S2E22/S2E36; INVENCIBLE S1E7; One Piece S28E12–13; Arcane S1E3 black-only outro end vs IS; full-library re-score on this commit.
+### Iter r5 (2026-12-09) — reapplied after NRE fix
+
+Full library (`bench-full.ps1`, warm cache): **1476/1476** analyzed, **0** skipped. **harmful 15** (was **16** at `6ae6562`). Production regressions unchanged vs `6ae6562`: INVENCIBLE credits≤5 **32→30**, Arcane credits≤5 **15→13**, Naruto Shippuden intros **265→263**, credits≤5 **264→262**.
+
+Changes: preview-anchored black-only rejection; clamp black/combined start to weak chromaprint evidence (−5 s); combined→chromaprint fallback only when black lead pulled start **>20 s** before season median; `TrimCreditsSegmentEnd` on black/combined only; intro shorter-end trim + `TrimColdOpenFingerprintOvershoot` (fingerprint LQ of start≤1.5 s candidates). **NRE fix:** `TimeRangeSeconds` is a class — `FirstOrDefault(default(TimeRangeSeconds))` was null; use `FirstOrDefault()` + null check.
+
+**Still open:** Super S S1E1/E3·E16·E17; La casa S1E8/S2E2 early outros; Shippuden/Naruto/OP/OPM/Daima harmful rows; INVENCIBLE S1E7 intro; Arcane S1E3 outro; Shippuden regression vs production.
