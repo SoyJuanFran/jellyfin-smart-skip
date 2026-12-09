@@ -8,5 +8,5 @@ namespace Jellyfin.Plugin.SmartSkip.Analysis;
 /// </summary>
 public static class AnalysisVersion
 {
-    public const string Current = "12.4.0.2";
+    public const string Current = "12.4.0.3";
 }

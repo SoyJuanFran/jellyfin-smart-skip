@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "12.4.0.3",
+        "changelog": "Better outro ends (EOF extension, preview clamp), same-start peer median intro-end cap, season-median credits trimming; 10 harmful segments in the reference bench (was 16).",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/SoyJuanFran/jellyfin-smart-skip/releases/download/v12.4.0.3/smart-skip_12.4.0.3.zip",
+        "checksum": "TBD",
+        "timestamp": "2026-12-09T00:00:00Z"
+      },
+      {
         "version": "12.4.0.2",
         "changelog": "Chapter priority for short credit markers, safer black-frame merge, analysis version 12.4.0.2.",
         "targetAbi": "12.4.0.0",
