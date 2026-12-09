@@ -62,6 +62,22 @@ public sealed class SeasonCandidateConsistencyTests
     }
 
     [Fact]
+    public void TrimCreditsSegmentEnd_shortens_harmful_long_ed_to_season_median_duration()
+    {
+        var longEd = new TimeRangeSeconds(736, 1175);
+        var trimmed = SeasonCandidateConsistency.TrimCreditsSegmentEnd(
+            longEd,
+            episodeRuntime: 1200,
+            seasonMedianCreditsLength: 450,
+            seasonMedianCreditsStart: 750,
+            seasonMedianCreditsSegmentDuration: 63);
+
+        Assert.True(trimmed.Valid);
+        Assert.InRange(trimmed.Start, 735, 737);
+        Assert.InRange(trimmed.End, 798, 800);
+    }
+
+    [Fact]
     public void RefineCreditsSelection_drops_outlier_when_low_votes_and_no_alternate_cluster()
     {
         var options = new FingerprintComparisonOptions();

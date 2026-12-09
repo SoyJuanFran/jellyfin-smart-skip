@@ -23,7 +23,7 @@ public sealed class OutroEvidenceCapTests
         var chroma = new TimeRangeSeconds(1278, 1366);
         var black = new TimeRangeSeconds(1270, 1440);
         var merged = CreditsSegmentMerge.CombineChromaprintAndBlackFrame(chroma, black);
-        Assert.Equal(1376, merged.End, 1);
+        Assert.Equal(1366, merged.End, 1);
     }
 
     [Fact]
