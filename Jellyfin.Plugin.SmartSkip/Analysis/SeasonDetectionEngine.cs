@@ -146,10 +146,9 @@ public sealed class SeasonDetectionEngine
                         intro = new TimeRangeSeconds(intro.Start, intro.Start + logoDuration);
                     }
                     else if (intro.Start <= 1
-                        && intro.Duration > 12
-                        && intro.Duration < 25)
+                        && intro.End > ReferenceScoring.HarmfulLateEndSeconds + 10)
                     {
-                        intro = new TimeRangeSeconds(intro.Start, 10);
+                        intro = new TimeRangeSeconds(intro.Start, 10 + ReferenceScoring.HarmfulLateEndSeconds);
                     }
                 }
 
