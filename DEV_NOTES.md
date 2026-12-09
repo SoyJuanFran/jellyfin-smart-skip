@@ -197,3 +197,29 @@ Changes: preview-anchored black-only rejection; clamp black/combined start to we
 **Tarea 2 (INVENCIBLE S1E7):** `debug-intro-match` → soporte par **8/8 hasta t+12** (pares comparten cold-open Amazon+Disclaimer); trim por soporte no corta a 10 s. Recorte short-cluster en `TrimColdOpenFingerprintOvershoot` sin candidatos ≤12 s; capítulo temprano (Scene 3 **15 s**) aún harmful vs IS **10 s**. **Pendiente:** fin logo alineado a pares con intro principal desplazada o fin capítulo Disclaimer+5 s de forma general.
 
 **Gate (`bench-full`, dirty):** skipped **0**, harmful **13** (mejora vs **14** best), `VS_BEST: WORSE` (La casa intros **25→22**, INVENCIBLE intros **1→0**), REGRESSION sin mejoras requeridas → **`git checkout -- .`** (código).
+
+### Iter r9 (2026-12-09, `797c326`)
+
+**Tarea 1 (HotD S2E2):** `debug-credits` black **4049.7→4134.7** (IS inicio **4058.7**). Temporada S2 sin mediana de segmento chromaprint en pass1 → post-pase `RetrimTailBlackOutrosBySeasonMedian` (solo si `medianCreditsSegmentDuration==0`) ancla inicio a `runtime−mediana(colas black)` → **~4056 s**. One Punch Man sin cambio (temporada con pass1 chromaprint). Harmful **14→13** (cae La casa S2E2).
+
+**Tarea 2 (outro EOF):** `OutroEndPolicy.Apply(..., blackFrameCreditsEvidence)` extiende fin a `runtime` cuando el outro black/combined ya está en cola (≤12 s) y no hay capítulo Preview antes del EOF (−3 s). INVENCIBLE `outroEnd≤5` **28→29** vs producción; Cyberpunk/Arcane sin empeorar serie.
+
+**Tarea 3 (intro fin):** `SnapIntroEndNearSeasonMedianBoundary` (cortes de capítulo ±8 s del fin mediano de temporada). Super S S1E3/E16/E17 e INVENCIBLE S1E7 siguen harmful (sin capítulo OP útil o fingerprint compartido).
+
+**Tarea 5 — auditoría referencia (harmful 13):** episodios donde la evidencia sugiere referencia Intro Skipper incorrecta:
+
+| Episodio | Veredicto | Evidencia |
+|----------|-----------|-----------|
+| Arcane S1E3 outro | **Inconcluso** (referencia plausible) | Black **2345.8–2557.9**; IS **2351.9–2553.9**; nuestro **2345.8–2466.1** (fin recortado). Sin capítulos embebidos. |
+| Dragon Ball Daima S1E10 outro | Referencia **correcta** | Capítulos Credits Start/End **1361–1421**, Preview **1425**; IS **1361–1421**; nuestro fin **1430.7** (post-EOF capítulo). |
+| INVENCIBLE S1E7 intro | Referencia **correcta** | IS **0–10**; capítulos Amazon **0**, Disclaimer **5**, Scene 3 **15**; nuestro **0–15.85** (chromaprint cold-open). |
+| Naruto S2E22 intro | **Inconcluso** | IS **0–82.73**, nuestro **0–87.78**; sin capítulos en referencia. |
+| Naruto S2E36 outro | **Inconcluso** | IS **1263.96–1352.26**, nuestro **1264.13–1360.83**; sin capítulos. |
+| Naruto Shippuden S13E6 outro | **Inconcluso** | IS **755–818**, nuestro **736–792** (combined); capítulo Preview **1175** (lejos del ED). |
+| Naruto Shippuden S1E32 intro | Referencia **correcta** | IS **203.1–302.9** (OP estándar); nuestro **39.4–60.0** (falso positivo temprano); sin capítulos. |
+| One Piece S28E12 intro | Referencia **correcta** | IS **103.7–159.0**; nuestro **0–52.9**; sin capítulos — desajuste de detección, no referencia. |
+| One Punch Man S2E8 outro | Referencia **correcta** | Capítulos ED **1335.6**, PV **1425.5**; IS fin **1425.55**; nuestro fin **1431.05** (más allá del PV). |
+| Super S S1E1 outro | **Inconcluso** | IS inicio **1332.9**, nuestro **1325.5** (chromaprint); sin black en salida analyze. |
+| Super S S1E3/E16/E17 intro | Referencia **correcta** | IS fines **~106 s** alineados entre episodios; nuestros **~111 s** (overshoot fingerprint compartido). |
+
+**Gate (`797c326`):** skipped **0**, harmful **13**, `VS_BEST: NO_SERIES_WORSE`, harmful &lt; best **14** → **commit+push**, `best.txt` **797c326**.
