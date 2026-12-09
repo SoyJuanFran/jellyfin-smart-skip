@@ -389,7 +389,8 @@ public static class SeasonCandidateConsistency
             if (shorterEnds.Count > 0)
             {
                 var peerMinEnd = shorterEnds.Min();
-                if (end > peerMinEnd + ReferenceScoring.HarmfulLateEndSeconds)
+                if (end > peerMinEnd + ReferenceScoring.HarmfulLateEndSeconds
+                    && peerMinEnd >= start + FingerprintComparisonOptions.DefaultMinimumIntroDuration)
                 {
                     end = peerMinEnd;
                 }
@@ -406,7 +407,8 @@ public static class SeasonCandidateConsistency
             if (alignedPeerEnds.Count >= 2)
             {
                 var peerLqEnd = CandidateDensityVoting.LowerQuartile(alignedPeerEnds);
-                if (end > peerLqEnd + ReferenceScoring.HarmfulLateEndSeconds)
+                if (end > peerLqEnd + ReferenceScoring.HarmfulLateEndSeconds
+                    && peerLqEnd >= start + FingerprintComparisonOptions.DefaultMinimumIntroDuration)
                 {
                     end = peerLqEnd;
                 }
@@ -470,7 +472,9 @@ public static class SeasonCandidateConsistency
             }
         }
 
-        return end > start ? new TimeRangeSeconds(start, end) : intro;
+        return end >= start + FingerprintComparisonOptions.DefaultMinimumIntroDuration
+            ? new TimeRangeSeconds(start, end)
+            : intro;
     }
 
     private static double? TryShortestAlignedCandidateEnd(

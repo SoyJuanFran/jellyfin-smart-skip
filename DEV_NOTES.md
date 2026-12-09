@@ -263,3 +263,9 @@ Script: `D:\Apps\_ref\bench\diff-regression-r12.ps1` → `diff-regression-r12.js
 **Siguiente causa común a priorizar:** créditos **Combined** con lead negro **>20 s** sin densidad sostenida — recuperar inicio de negro cuando el rollo llega al match chromaprint **sin** relajar el cap de 20 s global (p. ej. solo si `TrimCreditsSegmentEnd` o el fin publicado está en EOF y el negro está a ≤5 s de IS). Shippuden S22 y intros S6 son ejes distintos (preview-black / consenso intro).
 
 **Gate:** sin cambio de código; **best** sigue **`ad83d1f`**.
+
+### Iter r13 (2026-12-09)
+
+**Tarea 1 (Combined credits, Arcane/INVENCIBLE):** `debug-credits` confirma negro temprano (Arcane S2E1 **2224** vs chromaprint **~2312**; lead **>20 s** sin densidad ≥0.92). Prototipo: mediana de duración de segmento de créditos “confidentes” (pass1 chromaprint + capítulos de temporada) confirma rollo negro → anclar inicio; omitir cap dañino / Trim / fallback de consenso cuando aplica. **Gate:** harmful **11** sin mejora; S2E1 siguió tarde (fallback consenso + mediana pass1 sin capítulos en ref7). Patch **`wip-r13-combined-credits-median.patch`**; código revertido.
+
+**Tarea 2 (Shippuden S6E7 intro):** `debug-intro-match` → OP **89.76–178.9** válida; perdida por `TrimIntroOvershoots` recortando el fin a un candidato falso **<15 s**. **Fix:** no recortar por `peerMinEnd`/`peerLqEnd` por debajo de `DefaultMinimumIntroDuration`; devolver el intro original si el fin consensuado queda demasiado corto. **Gate:** skipped **0**, harmful **11**, `VS_BEST: NO_SERIES_WORSE`, regresión prod **Shippuden intros 265→263** recuperada (**1082** intros, **1064** ≤5) → ver commit r13.
