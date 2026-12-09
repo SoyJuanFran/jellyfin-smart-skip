@@ -59,6 +59,19 @@ public sealed class OutroEndPolicyTests
     }
 
     [Fact]
+    public void Apply_does_not_extend_short_tail_past_preview_chapter()
+    {
+        var outro = new TimeRangeSeconds(1361, 1425);
+        var clamped = OutroEndPolicy.Apply(
+            outro,
+            matchedCreditsEndSeconds: 1421,
+            previewChapterStartSeconds: 1425,
+            runtimeSeconds: 1430.7);
+
+        Assert.Equal(1425, clamped.End, 1);
+    }
+
+    [Fact]
     public void Apply_black_tail_does_not_extend_past_preview_chapter()
     {
         var outro = new TimeRangeSeconds(900, 1195);

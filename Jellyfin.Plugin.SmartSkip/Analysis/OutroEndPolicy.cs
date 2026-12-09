@@ -53,7 +53,15 @@ public static class OutroEndPolicy
         var tail = runtimeSeconds - end;
         if (tail > 0 && tail <= TailExtensionCapSeconds)
         {
-            end = runtimeSeconds;
+            var tailExtensionCap = runtimeSeconds;
+            if (previewChapterStartSeconds is double previewTailCap
+                && previewTailCap > outro.Start + 5
+                && previewTailCap < runtimeSeconds)
+            {
+                tailExtensionCap = previewTailCap;
+            }
+
+            end = Math.Min(runtimeSeconds, tailExtensionCap);
         }
 
         return new TimeRangeSeconds(outro.Start, end);
