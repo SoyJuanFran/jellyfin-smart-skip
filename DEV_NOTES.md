@@ -239,3 +239,27 @@ Changes: preview-anchored black-only rejection; clamp black/combined start to we
 **Tarea 3 (regresiones 12.4.0.2):** Sin cambio adicional; siguen **INVENCIBLE** credits≤5 **32→30**, **Arcane** **15→13** y outroEnd **18→17**, **Shippuden** intros **265→263**, intro≤5 **264→262**, credits **196→194**, total credits≤5 **808→805** (contexto `score-store-12402.txt` / `full-69a5048.json`).
 
 **Gate (`ad83d1f`):** skipped **0**, harmful **11** (era **13**), `VS_BEST: NO_SERIES_WORSE` → **commit+push**, `best.txt` **ad83d1f**.
+
+### Iter r12 (2026-12-09) — regresiones vs producción 12.4.0.2 (auditoría)
+
+Script: `D:\Apps\_ref\bench\diff-regression-r12.ps1` → `diff-regression-r12.json` (prod `score-store` + `full-ad83d1f.json` vs `9adade7` / `407793a`).
+
+| Episodio | Tipo regresión vs prod | Prod / ad83 (inicio créditos Δ) | Cuándo se perdió (snapshots) | Causa (debug-credits / fuente) |
+|----------|------------------------|----------------------------------|------------------------------|--------------------------------|
+| **Naruto Shippuden S6E6** | intro perdido | prod intro **293–326**; ad83 sin intro | Nunca en `9adade7` | OP estándar no votada en S6 (solo outro chromaprint); prod 12.4.0.2 sí publicó intro. |
+| **Naruto Shippuden S6E7** | intro perdido | prod intro OK; ad83 sin intro | `9adade7` tenía intro; `407793a` no | Caída entre **9adade7→407793a** (consenso / refinado intro en temporada densa). |
+| **Naruto Shippuden S22E23** | créditos perdidos | prod outro; ad83 sin outro | `9adade7` black **1034→1174** (preview); ad83 drop | `BlackFrameOnlyCreditsFilter` + capítulo preview **1174.965** (rollo largo antes del preview; r6). |
+| **Naruto Shippuden S22E26** | créditos perdidos | prod outro; ad83 sin outro | Igual S22E23 | Mismo patrón S22 (weak chromaprint **~1066** no rescata tras filtro black). |
+| **Arcane S2E1** | credits≤5 | IS Δ prod **~1.3 s**; ad83 **~88.7 s** | `9adade7` **2224** Combined; `407793a`+ **2312** Combined | Black **2224** (`debug-credits`); chromaprint **~2312**. Lead **~88 s** sin densidad ≥0.92 → `CombineChromaprintAndBlackFrame` no ancla al negro; `TrimCreditsSegmentEnd` puede acercar inicio al match tardío con fin en EOF. |
+| **Arcane S2E2** | credits≤5 | prod **~0.2 s**; ad83 **~93 s** | Igual S2E1 | Mismo patrón S2 Arcane. |
+| **INVENCIBLE S3E1** | credits≤5 | prod **~0.1 s**; ad83 **~45.5 s** | `9adade7` ≤5 Combined **2753**; ad83 **2799** | Black **2754** (`debug-credits`); inicio Combined empujado ~45 s tarde vs prod. |
+| **INVENCIBLE S4E5** | credits≤5 | prod **~1 s**; ad83 **~38 s** | `9adade7` ≤5; `407793a`+ tarde | Combined; mismo desajuste black vs chromaprint tardío. |
+
+**Intentos r12 (revertidos, `wip-r12-trim-credits.patch`):**
+
+1. `TrimCreditsSegmentEnd`: no anclar `start=end−medianSeg` si el inicio ya está alineado con la mediana de temporada → no movió Arcane S2E1 (sigue **2312**).
+2. `CreditsSegmentMerge`: usar `blackFrame.Start` cuando lead ∈ (20, 100] s → subió **harmful 11→17** (falsos tempranos en Naruto/Sailor).
+
+**Siguiente causa común a priorizar:** créditos **Combined** con lead negro **>20 s** sin densidad sostenida — recuperar inicio de negro cuando el rollo llega al match chromaprint **sin** relajar el cap de 20 s global (p. ej. solo si `TrimCreditsSegmentEnd` o el fin publicado está en EOF y el negro está a ≤5 s de IS). Shippuden S22 y intros S6 son ejes distintos (preview-black / consenso intro).
+
+**Gate:** sin cambio de código; **best** sigue **`ad83d1f`**.
