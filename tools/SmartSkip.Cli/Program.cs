@@ -19,6 +19,7 @@ public static class Program
             "score" => RunScore(args[1..]),
             "score-store" => RunScoreStore(args[1..]),
             "debug-credits" => await RunDebugCreditsAsync(args[1..]),
+            "debug-intro-match" => await RunDebugIntroMatchAsync(args[1..]),
             _ => PrintUsage(),
         };
     }
@@ -163,6 +164,12 @@ public static class Program
         return set;
     }
 
+    private static async Task<int> RunDebugIntroMatchAsync(string[] args)
+    {
+        using var ffmpeg = new CliFfmpegService();
+        return await DebugIntroMatchCommand.RunAsync(args, ffmpeg, CancellationToken.None).ConfigureAwait(false);
+    }
+
     private static async Task<int> RunDebugCreditsAsync(string[] args)
     {
         if (args.Length < 2)
@@ -183,6 +190,7 @@ public static class Program
         Console.WriteLine("SmartSkip.Cli score --reference <json> --results <json>");
         Console.WriteLine("SmartSkip.Cli score-store --reference <json> --items-dir <smartskip/items>");
         Console.WriteLine("SmartSkip.Cli debug-credits <path> <runtime>");
+        Console.WriteLine("SmartSkip.Cli debug-intro-match --reference <json> --item-id <id> [--fingerprint-store dir]");
         return 1;
     }
 }

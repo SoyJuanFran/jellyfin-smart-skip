@@ -374,7 +374,7 @@ public static class AnalyzeCommand
         await AtomicFile.WriteTextAsync(outputPath, json, cancellationToken).ConfigureAwait(false);
     }
 
-    private static Guid GuidFromReferenceId(string itemId)
+    internal static Guid GuidFromReferenceId(string itemId)
     {
         var normalized = ReferenceItemId.Normalize(itemId);
         if (normalized.Length == 32 && Guid.TryParseExact(normalized, "N", out var guid))

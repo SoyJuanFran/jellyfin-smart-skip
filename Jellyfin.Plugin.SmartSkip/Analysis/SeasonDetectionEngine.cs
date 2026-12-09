@@ -82,6 +82,10 @@ public sealed class SeasonDetectionEngine
         var medianCreditsSegmentDuration = CandidateDensityVoting.Median(
             creditsPass1.Values.Where(entry => entry.Range.Valid).Select(entry => entry.Range.End - entry.Range.Start).ToList());
         var consensusCreditsStart = medianCreditsStart > 0 ? (double?)medianCreditsStart : null;
+        var seasonBlackCreditSegmentDurations = creditsPass1.Values
+            .Where(entry => entry.Range.Valid)
+            .Select(entry => entry.Range.End - entry.Range.Start)
+            .ToList();
 
         foreach (var episode in episodes)
         {
@@ -142,6 +146,27 @@ public sealed class SeasonDetectionEngine
                 if (intro.Valid)
                 {
                     intro = SeasonCandidateConsistency.TrimColdOpenFingerprintOvershoot(intro, episodeIntroCandidates);
+                }
+
+                if (intro.Valid
+                    && introSource == SegmentDetectionSource.Chromaprint
+                    && introFingerprints.TryGetValue(episode.ItemId, out var probeIntroFp))
+                {
+                    var peerFps = episodes
+                        .Where(other => other.ItemId != episode.ItemId)
+                        .Select(other => introFingerprints.TryGetValue(other.ItemId, out var fp) ? fp : null)
+                        .Where(fp => fp is { Length: > 0 })
+                        .Cast<uint[]>()
+                        .ToList();
+                    if (peerFps.Count > 0)
+                    {
+                        intro = SeasonCandidateConsistency.TrimIntroEndByFingerprintPeerSupport(
+                            intro,
+                            probeIntroFp,
+                            peerFps,
+                            consensusIntroDuration,
+                            options);
+                    }
                 }
 
                 if (intro.Valid)
@@ -369,12 +394,19 @@ public sealed class SeasonDetectionEngine
                     && creditsSource is SegmentDetectionSource.Combined
                         or SegmentDetectionSource.BlackFrame)
                 {
+                    var segmentMedian = ResolveCreditsSegmentMedianDuration(
+                        medianCreditsSegmentDuration,
+                        episodeCredCandidates,
+                        creditsCandidates,
+                        episode.ItemId,
+                        seasonBlackCreditSegmentDurations,
+                        options);
                     credits = SeasonCandidateConsistency.TrimCreditsSegmentEnd(
                         credits,
                         episode.RuntimeSeconds,
                         medianCreditsLength,
                         consensusCreditsStart,
-                        medianCreditsSegmentDuration > 0 ? medianCreditsSegmentDuration : null);
+                        segmentMedian > 0 ? segmentMedian : null);
                 }
 
                 if (credits.Valid
@@ -390,6 +422,12 @@ public sealed class SeasonDetectionEngine
                             evidenceStart - ReferenceScoring.HarmfulEarlyStartSeconds,
                             credits.End);
                     }
+                }
+
+                if (credits.Valid
+                    && creditsSource is SegmentDetectionSource.BlackFrame or SegmentDetectionSource.Combined)
+                {
+                    seasonBlackCreditSegmentDurations.Add(credits.End - credits.Start);
                 }
 
                 if (credits.Valid)
@@ -524,6 +562,60 @@ public sealed class SeasonDetectionEngine
         list.Add(range);
     }
 
+    private static double ResolveCreditsSegmentMedianDuration(
+        double medianCreditsSegmentDuration,
+        IReadOnlyList<TimeRangeSeconds>? episodeCredCandidates,
+        IReadOnlyDictionary<Guid, List<TimeRangeSeconds>> seasonCredCandidates,
+        Guid episodeId,
+        IReadOnlyList<double> seasonBlackCreditSegmentDurations,
+        FingerprintComparisonOptions options)
+    {
+        if (medianCreditsSegmentDuration > 0)
+        {
+            return medianCreditsSegmentDuration;
+        }
+
+        var fromEpisode = MedianCandidateDurations(episodeCredCandidates, options);
+        if (fromEpisode > 0)
+        {
+            return fromEpisode;
+        }
+
+        if (seasonCredCandidates.TryGetValue(episodeId, out var list))
+        {
+            var fromSeasonCandidates = MedianCandidateDurations(list, options);
+            if (fromSeasonCandidates > 0)
+            {
+                return fromSeasonCandidates;
+            }
+        }
+
+        if (seasonBlackCreditSegmentDurations.Count >= 2)
+        {
+            return CandidateDensityVoting.Median(seasonBlackCreditSegmentDurations.ToList());
+        }
+
+        return 0;
+    }
+
+    private static double MedianCandidateDurations(
+        IReadOnlyList<TimeRangeSeconds>? candidates,
+        FingerprintComparisonOptions options)
+    {
+        if (candidates is not { Count: > 0 })
+        {
+            return 0;
+        }
+
+        var durations = candidates
+            .Where(range => range.Valid
+                && range.Duration >= options.MinimumCreditsDuration
+                && range.Duration <= options.MaximumCreditsDuration)
+            .Select(range => range.Duration)
+            .ToList();
+        return durations.Count > 0 ? CandidateDensityVoting.Median(durations) : 0;
+    }
+
     private static double? TryWeakChromaprintCreditsStart(
         IReadOnlyList<TimeRangeSeconds>? candidates,
         FingerprintComparisonOptions options)
@@ -543,7 +635,7 @@ public sealed class SeasonDetectionEngine
             return null;
         }
 
-        return valid.Min(range => range.Start);
+        return CandidateDensityVoting.Median(valid.Select(range => range.Start).ToList());
     }
 }
 

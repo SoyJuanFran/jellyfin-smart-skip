@@ -171,3 +171,21 @@ Full library (`bench-full.ps1`, warm cache): **1476/1476** analyzed, **0** skipp
 Changes: preview-anchored black-only rejection; clamp black/combined start to weak chromaprint evidence (−5 s); combined→chromaprint fallback only when black lead pulled start **>20 s** before season median; `TrimCreditsSegmentEnd` on black/combined only; intro shorter-end trim + `TrimColdOpenFingerprintOvershoot` (fingerprint LQ of start≤1.5 s candidates). **NRE fix:** `TimeRangeSeconds` is a class — `FirstOrDefault(default(TimeRangeSeconds))` was null; use `FirstOrDefault()` + null check.
 
 **Still open:** Super S S1E1/E3·E16·E17; La casa S1E8/S2E2 early outros; Shippuden/Naruto/OP/OPM/Daima harmful rows; INVENCIBLE S1E7 intro; Arcane S1E3 outro; Shippuden regression vs production.
+
+### Iter r6 (2026-12-09, `afaa2d1`) — preview-anchored black credits relocation (attempt, reverted)
+
+**CLI debug (`debug-credits`):** S22E23 black roll **1034.51→1205.01** (preview chapter **1174.965**); S22E26 black **1106.71→1204.96** (preview **1174.965**); E26 weak chromaprint candidato **~1066** (Intro Skipper **1066–1088**).
+
+**Causa:** Tras cap en preview, `BlackFrameOnlyCreditsFilter` rechaza E23 (roll largo **>70 s** y gap **>100 s** antes del preview) y E26 (duración cap **~69 s** **<75 s** sin chromaprint “fuerte”). Reubicación **preview−L** necesita **L≈23 s** (fin IS junto al preview, p. ej. E23 **1150–1173**), no la mediana global de segmento.
+
+**Pares en temporada:** En S22 casi ningún outro en pass1 alineado con preview (**<3** candidatos pareados por chromaprint en el mismo `seasonId`); sin **≥3** pares post-MAD la spec mantiene el drop. Mediana de longitud mezclando otros arcos (S13) sigue siendo riesgo; la mediana debe ser solo de créditos con fin en preview.
+
+**Gate (bench-full):** prototipo relocation + MAD + excepción duración peer-**L** subió **harmful 15→17** (nuevo **Shippuden S14E11** outro; créditos NS **196→195**) sin recuperar S22E23/E26 → **`git checkout -- .`**. Siguiente: precalcular pares (candidatos chromaprint con fin ≤5 s antes del preview o cola al EOF) antes de afirmar **≥3**; reubicación solo si el tramo reubicado pasa `IsPlausible` con **L** como `seasonMedianCreditsSegmentDurationSeconds`; E26 probablemente necesita usar el rango débil completo (no solo inicio) sin extender fin hasta preview si IS acaba **~1088**.
+
+### Iter r7 (2026-12-09) — black-roll EOF anchor + CLI intro peer support
+
+**Causa común (early outro):** `blackframe` empieza en fade/negro previo al tema de créditos; `TrimCreditsSegmentEnd` solo acortaba desde el inicio (o no corría si `|start−mediana|>30` / sin mediana chromaprint en la temporada). **Fix:** mediana de segmento desde pass1 + duraciones black ya vistas; si el rollo es largo y el fin está cerca del EOF (`runtime−12 s`), anclar `start = end − medianaSegmento`. **debug-credits:** La casa S1E8 **3914→3973** (IS **3969**); S2E2 sigue **4049** (~9 s, sin mediana black en S2E2). **Arcane S1E3** end recortado, start negro **2345** (~6 s). Super S S1E1 sigue chromaprint **1325** (~7 s).
+
+**B:** `debug-intro-match --reference --item-id`; `ComputeIntroPeerSupportPerSecond` + `TrimIntroEndByFingerprintPeerSupport` (INVENCIBLE S1E7 intro sin cambio en gate).
+
+**Gate (`afaa2d1`+r7 dirty):** skipped **0**, harmful **14** (era **15**; cae La casa S1E8). REGRESSION sin líneas nuevas vs baseline r5.

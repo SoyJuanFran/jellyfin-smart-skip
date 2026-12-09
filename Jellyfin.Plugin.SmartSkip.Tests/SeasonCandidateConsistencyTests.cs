@@ -78,6 +78,22 @@ public sealed class SeasonCandidateConsistencyTests
     }
 
     [Fact]
+    public void TrimCreditsSegmentEnd_anchors_start_from_end_when_early_black_lead_overshoots_median_segment()
+    {
+        var earlyBlackRoll = new TimeRangeSeconds(3914, 4050);
+        var trimmed = SeasonCandidateConsistency.TrimCreditsSegmentEnd(
+            earlyBlackRoll,
+            episodeRuntime: 4050,
+            seasonMedianCreditsLength: 80,
+            seasonMedianCreditsStart: 3700,
+            seasonMedianCreditsSegmentDuration: 77);
+
+        Assert.True(trimmed.Valid);
+        Assert.InRange(trimmed.Start, 3972, 3974);
+        Assert.InRange(trimmed.End, 4049, 4051);
+    }
+
+    [Fact]
     public void RefineCreditsSelection_drops_outlier_when_low_votes_and_no_alternate_cluster()
     {
         var options = new FingerprintComparisonOptions();

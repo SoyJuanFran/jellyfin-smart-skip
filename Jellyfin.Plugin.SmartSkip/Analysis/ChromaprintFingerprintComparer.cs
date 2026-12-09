@@ -496,4 +496,88 @@ public static class ChromaprintFingerprintComparer
 
         return invIndex;
     }
+
+    /// <summary>
+    /// For each second offset from <paramref name="matchedIntroOnProbe"/>.Start, reports the fraction of
+    /// <paramref name="peers"/> whose intro fingerprint matches the probe at that second (using the intro comparison shift).
+    /// </summary>
+    public static IReadOnlyList<(double OffsetSeconds, double PeerSupport)> ComputeIntroPeerSupportPerSecond(
+        uint[] probe,
+        IReadOnlyList<uint[]> peers,
+        TimeRangeSeconds matchedIntroOnProbe,
+        FingerprintComparisonOptions? options = null)
+    {
+        options ??= new FingerprintComparisonOptions();
+        if (!matchedIntroOnProbe.Valid || peers.Count == 0 || probe.Length == 0)
+        {
+            return [];
+        }
+
+        var startIdx = (int)Math.Floor(matchedIntroOnProbe.Start / ChromaprintConstants.SampleDuration);
+        var endIdx = (int)Math.Min(
+            probe.Length,
+            Math.Ceiling(matchedIntroOnProbe.End / ChromaprintConstants.SampleDuration));
+        if (startIdx >= endIdx)
+        {
+            return [];
+        }
+
+        var seconds = (int)Math.Ceiling((endIdx - startIdx) * ChromaprintConstants.SampleDuration);
+        if (seconds <= 0)
+        {
+            return [];
+        }
+
+        var peerMatched = new int[seconds];
+        var peersCompared = 0;
+        foreach (var peer in peers)
+        {
+            if (peer.Length == 0)
+            {
+                continue;
+            }
+
+            var (lhs, rhs) = Compare(probe, peer, FingerprintComparisonMode.Introduction, options);
+            if (!lhs.Valid)
+            {
+                continue;
+            }
+
+            peersCompared++;
+            var shift = (int)Math.Round((rhs.Start - lhs.Start) / ChromaprintConstants.SampleDuration);
+            for (var i = startIdx; i < endIdx; i++)
+            {
+                var peerIdx = i + shift;
+                if (peerIdx < 0 || peerIdx >= peer.Length)
+                {
+                    continue;
+                }
+
+                if (!PointsMatch(probe, peer, i, peerIdx, options))
+                {
+                    continue;
+                }
+
+                var offsetSec = (i - startIdx) * ChromaprintConstants.SampleDuration;
+                var sec = (int)Math.Floor(offsetSec);
+                if (sec >= 0 && sec < seconds)
+                {
+                    peerMatched[sec]++;
+                }
+            }
+        }
+
+        if (peersCompared == 0)
+        {
+            return [];
+        }
+
+        var result = new (double, double)[seconds];
+        for (var s = 0; s < seconds; s++)
+        {
+            result[s] = (s, peerMatched[s] / (double)peersCompared);
+        }
+
+        return result;
+    }
 }

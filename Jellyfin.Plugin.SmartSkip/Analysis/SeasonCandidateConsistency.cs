@@ -26,6 +26,7 @@ public static class SeasonCandidateConsistency
     private const double IntroConsensusMaxDurationMultiplier = 1.4;
     private const double CreditsSegmentEndTrimOvershootSeconds = 5.0;
     private const double CreditsSegmentDurationMaxMultiplier = 1.35;
+    private const double CreditsAtFileTailToleranceSeconds = 12.0;
 
     public static TimeRangeSeconds RefineCreditsSelection(
         TimeRangeSeconds selected,
@@ -124,7 +125,13 @@ public static class SeasonCandidateConsistency
         if (seasonMedianCreditsStart is > 0
             && Math.Abs(credits.Start - seasonMedianCreditsStart.Value) > CreditsAlternateStartToleranceSeconds)
         {
-            return credits;
+            var durationFarFromMedian = credits.End - credits.Start;
+            var overshootsAtTail = durationFarFromMedian > medianSegDur * CreditsSegmentDurationMaxMultiplier
+                && credits.End >= episodeRuntime - CreditsAtFileTailToleranceSeconds;
+            if (!overshootsAtTail)
+            {
+                return credits;
+            }
         }
 
         var duration = credits.End - credits.Start;
@@ -133,10 +140,22 @@ public static class SeasonCandidateConsistency
             return credits;
         }
 
-        if (duration > medianSegDur * CreditsSegmentDurationMaxMultiplier
-            || (seasonMedianCreditsLength > 0
-                && episodeRuntime - credits.Start > seasonMedianCreditsLength + CreditsLengthOvershootSeconds))
+        var atFileTail = credits.End >= episodeRuntime - CreditsAtFileTailToleranceSeconds;
+        var overshootsSegmentDuration = duration > medianSegDur * CreditsSegmentDurationMaxMultiplier;
+        var overshootsTailLength = seasonMedianCreditsLength > 0
+            && episodeRuntime - credits.Start > seasonMedianCreditsLength + CreditsLengthOvershootSeconds;
+
+        if (overshootsSegmentDuration || overshootsTailLength)
         {
+            if (atFileTail)
+            {
+                var anchoredStart = credits.End - medianSegDur;
+                if (anchoredStart > credits.Start + 0.5)
+                {
+                    return new TimeRangeSeconds(anchoredStart, credits.End);
+                }
+            }
+
             return new TimeRangeSeconds(credits.Start, credits.Start + medianSegDur);
         }
 
@@ -551,6 +570,62 @@ public static class SeasonCandidateConsistency
         }
 
         return best ?? new TimeRangeSeconds();
+    }
+
+    public const double IntroFingerprintSupportMinPeerFraction = 0.34;
+
+    public static TimeRangeSeconds TrimIntroEndByFingerprintPeerSupport(
+        TimeRangeSeconds intro,
+        uint[] probeIntroFingerprint,
+        IReadOnlyList<uint[]> peerIntroFingerprints,
+        double? seasonMedianIntroDurationSeconds,
+        FingerprintComparisonOptions options)
+    {
+        if (!intro.Valid || peerIntroFingerprints.Count == 0 || probeIntroFingerprint.Length == 0)
+        {
+            return intro;
+        }
+
+        var support = ChromaprintFingerprintComparer.ComputeIntroPeerSupportPerSecond(
+            probeIntroFingerprint,
+            peerIntroFingerprints,
+            intro,
+            options);
+        if (support.Count == 0)
+        {
+            return intro;
+        }
+
+        var minFraction = peerIntroFingerprints.Count >= 3
+            ? IntroFingerprintSupportMinPeerFraction
+            : 0.5;
+        var lastSupported = -1;
+        foreach (var (offset, fraction) in support)
+        {
+            if (fraction + 1e-6 >= minFraction)
+            {
+                lastSupported = (int)Math.Floor(offset);
+            }
+        }
+
+        if (lastSupported < 0)
+        {
+            return intro;
+        }
+
+        var trimmedEnd = intro.Start + lastSupported + 1;
+        if (seasonMedianIntroDurationSeconds is double medianDur && medianDur > 0)
+        {
+            trimmedEnd = Math.Min(trimmedEnd, intro.Start + medianDur);
+        }
+
+        if (trimmedEnd < intro.End - IntroConsensusEndTrimOvershootSeconds
+            && trimmedEnd - intro.Start >= options.MinimumIntroDuration)
+        {
+            return new TimeRangeSeconds(intro.Start, trimmedEnd);
+        }
+
+        return intro;
     }
 
     public static TimeRangeSeconds TrimColdOpenFingerprintOvershoot(
