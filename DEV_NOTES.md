@@ -120,7 +120,7 @@ Warm-cache `--fresh` analyze in `D:\Apps\_ref\bench\iter\r3-*.json` vs `fix-*.js
 | Sailor Moon | 45/46, 38, **3** | **46/46**, **39**, **0** |
 | Sailor Moon Super S | 39/39, 37, **5** | 39/39, 37, **4** (E9 intro fixed) |
 | Naruto Shippuden | 259/284, 259, **4** | **263/284**, **262**, **4** (S1E29 intro fixed; +4 recall; S1E32 intro regression) |
-| ref7 harness | 84/86, 83, **1** | 84/86, 83, **1** (INVENCIBLE S1E7 pending; credits 103/105 unchanged) |
+| ref7 harness | 84/86, 83, **1** | 84/86, 83, **0** (INVENCIBLE S1E7 capped to 15 s; credits 103/105 unchanged) |
 
 Open: Super S S1E1 outro (early start), S1E3/E16/E17 intros; Shippuden S13E6/S22E23/S22E26 outros; ref7 missing credits (Arcane S1E? + Chainsaw S1E9); One Piece recall vs production `items/`.
 
