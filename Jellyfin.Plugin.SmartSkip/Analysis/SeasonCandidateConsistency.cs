@@ -372,8 +372,12 @@ public static class SeasonCandidateConsistency
 
         var start = intro.Start;
         var end = intro.End;
-        if (TryShortestAlignedCandidateEnd(start, candidates) is double shortestCandidateEnd
-            && end > shortestCandidateEnd + IntroConsensusEndTrimOvershootSeconds)
+        var trimEndsWithConsensusStart = Math.Abs(start - consensus.MedianStart)
+            <= IntroConsensusStartSpreadForDurationOnlySeconds;
+        if (trimEndsWithConsensusStart
+            && TryShortestAlignedCandidateEnd(start, candidates, IntroConsensusStartSpreadForDurationOnlySeconds)
+                is double shortestCandidateEnd
+            && end - shortestCandidateEnd >= 2.0)
         {
             end = shortestCandidateEnd;
         }
@@ -383,13 +387,13 @@ public static class SeasonCandidateConsistency
             var shorterEnds = candidates
                 .Where(range => range.Valid
                     && Math.Abs(range.Start - start) <= IntroConsensusStartSpreadForDurationOnlySeconds
-                    && range.End < end - IntroConsensusEndTrimOvershootSeconds)
+                    && range.End < end - 0.01)
                 .Select(range => range.End)
                 .ToList();
             if (shorterEnds.Count > 0)
             {
                 var peerMinEnd = shorterEnds.Min();
-                if (end > peerMinEnd + ReferenceScoring.HarmfulLateEndSeconds
+                if (end - peerMinEnd >= IntroConsensusEndTrimOvershootSeconds
                     && peerMinEnd >= start + FingerprintComparisonOptions.DefaultMinimumIntroDuration)
                 {
                     end = peerMinEnd;
@@ -479,7 +483,8 @@ public static class SeasonCandidateConsistency
 
     private static double? TryShortestAlignedCandidateEnd(
         double anchorStart,
-        IReadOnlyList<TimeRangeSeconds>? candidates)
+        IReadOnlyList<TimeRangeSeconds>? candidates,
+        double startSpreadSeconds = IntroConsensusAgreementSeconds)
     {
         if (candidates is not { Count: > 0 })
         {
@@ -488,7 +493,7 @@ public static class SeasonCandidateConsistency
 
         var aligned = candidates
             .Where(range => range.Valid
-                && Math.Abs(range.Start - anchorStart) <= IntroConsensusAgreementSeconds)
+                && Math.Abs(range.Start - anchorStart) <= startSpreadSeconds)
             .ToList();
         if (aligned.Count == 0)
         {
@@ -623,6 +628,23 @@ public static class SeasonCandidateConsistency
         if (seasonMedianIntroDurationSeconds is double medianDur && medianDur > 0)
         {
             trimmedEnd = Math.Min(trimmedEnd, intro.Start + medianDur);
+            if (intro.Start > 1.5
+                && Math.Abs(intro.End - (intro.Start + medianDur)) <= 2.0
+                && intro.End > intro.Start + medianDur - ReferenceScoring.HarmfulLateEndSeconds)
+            {
+                var snapOffset = (int)Math.Floor(medianDur - ReferenceScoring.HarmfulLateEndSeconds);
+                if (snapOffset >= 0
+                    && snapOffset < support.Count
+                    && support[snapOffset].Item2 + 1e-6 >= minFraction)
+                {
+                    var snapEnd = intro.Start + snapOffset;
+                    if (snapEnd - intro.Start >= options.MinimumIntroDuration
+                        && snapEnd < intro.End - IntroConsensusEndTrimOvershootSeconds)
+                    {
+                        trimmedEnd = Math.Min(trimmedEnd, snapEnd);
+                    }
+                }
+            }
         }
 
         if (trimmedEnd < intro.End - IntroConsensusEndTrimOvershootSeconds

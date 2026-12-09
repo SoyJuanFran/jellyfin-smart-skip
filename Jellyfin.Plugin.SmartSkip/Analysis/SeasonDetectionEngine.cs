@@ -160,11 +160,19 @@ public sealed class SeasonDetectionEngine
                         .ToList();
                     if (peerFps.Count > 0)
                     {
+                        var alignedPass1Durations = validIntroPass1
+                            .Where(range => range.Valid
+                                && Math.Abs(range.Start - intro.Start) <= 6.0)
+                            .Select(range => range.Duration)
+                            .ToList();
+                        var peerTrimMedianDuration = alignedPass1Durations.Count >= 3
+                            ? CandidateDensityVoting.Median(alignedPass1Durations)
+                            : consensusIntroDuration;
                         intro = SeasonCandidateConsistency.TrimIntroEndByFingerprintPeerSupport(
                             intro,
                             probeIntroFp,
                             peerFps,
-                            consensusIntroDuration,
+                            peerTrimMedianDuration,
                             options);
                     }
                 }
