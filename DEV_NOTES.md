@@ -277,3 +277,7 @@ Script: `D:\Apps\_ref\bench\diff-regression-r12.ps1` → `diff-regression-r12.js
 **Reglas:** `IntroPeerEndTrimMinGapSeconds` (**5 s**, documentado, sustituye `ReferenceScoring.HarmfulLateEndSeconds` en `TrimIntroOvershoots` / cold-open); cap de fin en `TrimIntroEndByFingerprintPeerSupport` cuando `fin > start + mediana(duración)` de **≥3** pass1 con `|Δstart|≤6` y soporte fingerprint en el offset del cap; mediana alineada vía `TryMedianSameStartPeerIntroDuration`. **Gate:** harmful **11→10**, `VS_BEST: NO_SERIES_WORSE`, skipped **0** (cae **Naruto S2E22**; Super S intros siguen harmful).
 
 **Pendiente (r15 tareas 1–3):** Shippuden **S22E23/E26** créditos (preview-black, r6/r12); FP intro **Shippuden S1E32** / **OP S28E12** (r11); resto harmful sin cambio en esta pasada.
+
+### Iter r16 (2026-12-09)
+
+**Tarea A:** Constantes de análisis `CreditsAnalysisConstants.CorroboratedCreditsMaxEarlyStartLeadSeconds` / `CorroboratedCreditsMaxLateEndGapSeconds` (**5 s** cada una) sustituyen `ReferenceScoring.Harmful*` en `BlackFrameOnlyCreditsFilter`, `CreditsSegmentMerge`, `OutroEndPolicy`, `SeasonDetectionEngine`. Gate TOTAL+HARMFUL idénticos a **057a086**.

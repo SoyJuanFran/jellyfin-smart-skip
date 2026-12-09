@@ -372,10 +372,10 @@ public sealed class SeasonDetectionEngine
                         if (blackCredits is { Valid: true })
                         {
                             if (evidenceCreditsStart is double fingerprintStart
-                                && blackCredits.Start < fingerprintStart - ReferenceScoring.HarmfulEarlyStartSeconds)
+                                && blackCredits.Start < fingerprintStart - CreditsAnalysisConstants.CorroboratedCreditsMaxEarlyStartLeadSeconds)
                             {
                                 blackCredits = new TimeRangeSeconds(
-                                    fingerprintStart - ReferenceScoring.HarmfulEarlyStartSeconds,
+                                    fingerprintStart - CreditsAnalysisConstants.CorroboratedCreditsMaxEarlyStartLeadSeconds,
                                     blackCredits.End);
                             }
 
@@ -432,10 +432,10 @@ public sealed class SeasonDetectionEngine
                         ? (double?)chromaprintCredits.Start
                         : TryWeakChromaprintCreditsStart(episodeCredCandidates, options);
                     if (chromaprintEvidenceStart is double evidenceStart
-                        && credits.Start < evidenceStart - ReferenceScoring.HarmfulEarlyStartSeconds)
+                        && credits.Start < evidenceStart - CreditsAnalysisConstants.CorroboratedCreditsMaxEarlyStartLeadSeconds)
                     {
                         credits = new TimeRangeSeconds(
-                            evidenceStart - ReferenceScoring.HarmfulEarlyStartSeconds,
+                            evidenceStart - CreditsAnalysisConstants.CorroboratedCreditsMaxEarlyStartLeadSeconds,
                             credits.End);
                     }
                 }
@@ -561,7 +561,7 @@ public sealed class SeasonDetectionEngine
             }
 
             var impliedStart = episode.RuntimeSeconds - medianTailLength;
-            if (outro.StartSeconds >= impliedStart - ReferenceScoring.HarmfulEarlyStartSeconds)
+            if (outro.StartSeconds >= impliedStart - CreditsAnalysisConstants.CorroboratedCreditsMaxEarlyStartLeadSeconds)
             {
                 continue;
             }

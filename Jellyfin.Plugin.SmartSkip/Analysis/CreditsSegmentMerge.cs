@@ -49,7 +49,7 @@ public static class CreditsSegmentMerge
         }
 
         var end = chromaprint.End;
-        start = Math.Max(start, chromaprint.Start - ReferenceScoring.HarmfulEarlyStartSeconds);
+        start = Math.Max(start, chromaprint.Start - CreditsAnalysisConstants.CorroboratedCreditsMaxEarlyStartLeadSeconds);
 
         return new TimeRangeSeconds(start, end);
     }

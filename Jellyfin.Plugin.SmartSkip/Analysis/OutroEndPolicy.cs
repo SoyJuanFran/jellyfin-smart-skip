@@ -77,13 +77,13 @@ public static class OutroEndPolicy
         {
             if (runtimeSeconds > 0
                 && chapterCredits.End >= runtimeSeconds - ChapterEndAtFileToleranceSeconds
-                && runtimeSeconds - chromaprintCredits.End > ReferenceScoring.HarmfulLateEndSeconds
+                && runtimeSeconds - chromaprintCredits.End > CreditsAnalysisConstants.CorroboratedCreditsMaxLateEndGapSeconds
                 && runtimeSeconds - chromaprintCredits.End <= ChromaprintEofGapMatchMaxSeconds)
             {
                 return runtimeSeconds;
             }
 
-            return chapterCredits.End > chromaprintCredits.End + ReferenceScoring.HarmfulLateEndSeconds
+            return chapterCredits.End > chromaprintCredits.End + CreditsAnalysisConstants.CorroboratedCreditsMaxLateEndGapSeconds
                 ? chromaprintCredits.End
                 : Math.Max(chromaprintCredits.End, Math.Min(chapterCredits.End, chromaprintCredits.End + TailExtensionCapSeconds));
         }

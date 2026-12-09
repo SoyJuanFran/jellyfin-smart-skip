@@ -73,7 +73,7 @@ public static class BlackFrameOnlyCreditsFilter
 
         if (!episodeHasChromaprintCredits
             && fingerprintOrChapterCreditsStartSeconds is > 0
-            && blackCredits.Start < fingerprintOrChapterCreditsStartSeconds.Value - ReferenceScoring.HarmfulEarlyStartSeconds)
+            && blackCredits.Start < fingerprintOrChapterCreditsStartSeconds.Value - CreditsAnalysisConstants.CorroboratedCreditsMaxEarlyStartLeadSeconds)
         {
             return false;
         }
