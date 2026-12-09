@@ -33,7 +33,8 @@ public sealed class ReferenceScoringTests
             seasonMedianIntroDuration: 55,
             options);
 
-        Assert.False(enforced.Valid);
+        Assert.True(enforced.Valid);
+        Assert.InRange(enforced.Duration, 54, 56);
         var earlyOnly = new Jellyfin.Plugin.SmartSkip.Models.TimeRangeSeconds(50, 130);
         var kept = SeasonCandidateConsistency.EnforceIntroConsensus(
             earlyOnly,

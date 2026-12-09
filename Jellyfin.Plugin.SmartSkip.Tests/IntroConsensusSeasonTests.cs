@@ -137,6 +137,32 @@ public sealed class IntroConsensusSeasonTests
         Assert.InRange(trimmed.End, 105.5, 108.5);
     }
 
+    [Fact]
+    public void Chapter_style_intro_without_fingerprint_candidates_is_never_dropped()
+    {
+        var options = new FingerprintComparisonOptions();
+        var pass1 = new[]
+        {
+            new TimeRangeSeconds(200, 300),
+            new TimeRangeSeconds(202, 302),
+            new TimeRangeSeconds(198, 298),
+        };
+        var model = SeasonCandidateConsistency.TryComputeIntroConsensus(pass1);
+        Assert.NotNull(model);
+        var chapterIntro = new TimeRangeSeconds(5, 95);
+        var kept = SeasonCandidateConsistency.ApplyIntroConsensus(
+            chapterIntro,
+            [],
+            model!.Value,
+            selectedVoteCount: 0,
+            options,
+            pass1);
+
+        Assert.True(kept.Valid);
+        Assert.InRange(kept.Start, 4.5, 5.5);
+    }
+
+    [Fact]
     public void Sailor_Moon_style_shared_overshoot_trimmed_via_season_lower_quartile_end()
     {
         var options = new FingerprintComparisonOptions();

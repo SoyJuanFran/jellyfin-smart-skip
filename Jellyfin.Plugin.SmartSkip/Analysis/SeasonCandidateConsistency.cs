@@ -279,26 +279,7 @@ public static class SeasonCandidateConsistency
             return TrimIntroOvershoots(alternate, consensus, candidates, seasonPass1Intros);
         }
 
-        if (selectedVoteCount < 2 && ShouldRejectIntroOutsideConsensus(intro, consensus))
-        {
-            return new TimeRangeSeconds();
-        }
-
-        if (!consensus.UseDurationOnly
-            && intro.Start < consensus.MedianStart - IntroConsensusAgreementSeconds * 2
-            && intro.End <= consensus.MedianStart + consensus.MedianDuration + IntroConsensusEndTrimOvershootSeconds)
-        {
-            if (alternate.Valid)
-            {
-                return TrimIntroOvershoots(alternate, consensus, candidates, seasonPass1Intros);
-            }
-
-            if (selectedVoteCount < 2)
-            {
-                return new TimeRangeSeconds();
-            }
-        }
-
+        // Never drop without a consensus-overlapping replacement; trimming the end is enough.
         return TrimIntroOvershoots(intro, consensus, candidates, seasonPass1Intros);
     }
 

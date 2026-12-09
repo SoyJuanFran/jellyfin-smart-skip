@@ -7,7 +7,7 @@ namespace Jellyfin.Plugin.SmartSkip.Analysis;
 
 public static class BlackFrameOnlyCreditsFilter
 {
-    public const double BlackFrameOnlyMaxDurationSeconds = 180;
+    public const double BlackFrameOnlyMaxDurationSeconds = 240;
 
     public const double BlackFrameOnlyMaxVsSeasonMedianLengthRatio = 1.6;
 
