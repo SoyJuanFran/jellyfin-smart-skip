@@ -84,17 +84,32 @@ public static class SeasonCandidateConsistency
         if (seasonMedianCreditsStart is > 0
             && refined.Start < seasonMedianCreditsStart - ReferenceScoring.HarmfulEarlyStartSeconds)
         {
+            var medianStart = seasonMedianCreditsStart.Value;
             var nearer = TrySelectCreditsClusterNearStart(
                 candidates,
-                seasonMedianCreditsStart.Value,
+                medianStart,
                 CreditsAlternateStartToleranceSeconds,
                 options);
             if (nearer.Valid
-                && nearer.Start >= seasonMedianCreditsStart - ReferenceScoring.HarmfulEarlyStartSeconds
-                && Math.Abs(nearer.Start - seasonMedianCreditsStart.Value)
-                    <= Math.Abs(refined.Start - seasonMedianCreditsStart.Value))
+                && nearer.Start >= medianStart - ReferenceScoring.HarmfulEarlyStartSeconds
+                && Math.Abs(nearer.Start - medianStart)
+                    <= Math.Abs(refined.Start - medianStart))
             {
                 refined = nearer;
+            }
+            else
+            {
+                var later = candidates
+                    .Where(range => range.Valid
+                        && range.Start >= medianStart - ReferenceScoring.HarmfulEarlyStartSeconds
+                        && range.Start <= medianStart + CreditsAlternateStartToleranceSeconds)
+                    .OrderBy(range => Math.Abs(range.Start - medianStart))
+                    .ThenByDescending(range => range.Start)
+                    .FirstOrDefault(default(TimeRangeSeconds));
+                if (later.Valid && later.Start > refined.Start)
+                {
+                    refined = later;
+                }
             }
         }
 
@@ -354,6 +369,20 @@ public static class SeasonCandidateConsistency
             && end > shortestCandidateEnd + IntroConsensusEndTrimOvershootSeconds)
         {
             end = shortestCandidateEnd;
+        }
+
+        if (candidates is { Count: > 0 })
+        {
+            var shorterEnds = candidates
+                .Where(range => range.Valid
+                    && Math.Abs(range.Start - start) <= IntroConsensusStartSpreadForDurationOnlySeconds
+                    && range.End < end - IntroConsensusEndTrimOvershootSeconds)
+                .Select(range => range.End)
+                .ToList();
+            if (shorterEnds.Count > 0)
+            {
+                end = shorterEnds.Min();
+            }
         }
 
         var consistentShortEnd = TryConsistentShortIntroEnd(start, candidates, seasonPass1Intros);

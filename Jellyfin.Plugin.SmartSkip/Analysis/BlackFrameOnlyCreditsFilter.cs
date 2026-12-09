@@ -25,13 +25,23 @@ public static class BlackFrameOnlyCreditsFilter
 
     public const double BlackFrameOnlyTailMinDurationSeconds = 30;
 
+    public const double PreviewAnchoredEndToleranceSeconds = 2.0;
+
+    public const double PreviewAnchoredMaxSegmentDurationMultiplier = 1.35;
+
+    public const double PreviewAnchoredMinRollDurationSeconds = 70;
+
+    public const double PreviewAnchoredMinGapBeforePreviewSeconds = 100;
+
     public static bool IsPlausible(
         TimeRangeSeconds blackCredits,
         double runtimeSeconds,
         double? seasonMedianCreditsLengthSeconds,
         double? seasonMedianCreditsStartSeconds,
         bool episodeHasChromaprintCredits,
-        double? fingerprintOrChapterCreditsStartSeconds = null)
+        double? fingerprintOrChapterCreditsStartSeconds = null,
+        double? previewChapterStartSeconds = null,
+        double? seasonMedianCreditsSegmentDurationSeconds = null)
     {
         if (!blackCredits.Valid || runtimeSeconds <= 0)
         {
@@ -85,6 +95,24 @@ public static class BlackFrameOnlyCreditsFilter
             var minLen = seasonMedianCreditsLengthSeconds.Value * SeasonMedianLengthMinRatio;
             var maxLen = seasonMedianCreditsLengthSeconds.Value * SeasonMedianLengthMaxRatio;
             if (duration < minLen || duration > maxLen)
+            {
+                return false;
+            }
+        }
+
+        if (previewChapterStartSeconds is double preview
+            && preview > blackCredits.Start + 5
+            && Math.Abs(blackCredits.End - preview) <= PreviewAnchoredEndToleranceSeconds)
+        {
+            if (seasonMedianCreditsSegmentDurationSeconds is > 0
+                && duration > seasonMedianCreditsSegmentDurationSeconds.Value * PreviewAnchoredMaxSegmentDurationMultiplier + 5)
+            {
+                return false;
+            }
+
+            if (!episodeHasChromaprintCredits
+                && duration > PreviewAnchoredMinRollDurationSeconds
+                && blackCredits.Start < preview - PreviewAnchoredMinGapBeforePreviewSeconds)
             {
                 return false;
             }
