@@ -280,4 +280,10 @@ Script: `D:\Apps\_ref\bench\diff-regression-r12.ps1` → `diff-regression-r12.js
 
 ### Iter r16 (2026-12-09)
 
-**Tarea A:** Constantes de análisis `CreditsAnalysisConstants.CorroboratedCreditsMaxEarlyStartLeadSeconds` / `CorroboratedCreditsMaxLateEndGapSeconds` (**5 s** cada una) sustituyen `ReferenceScoring.Harmful*` en `BlackFrameOnlyCreditsFilter`, `CreditsSegmentMerge`, `OutroEndPolicy`, `SeasonDetectionEngine`. Gate TOTAL+HARMFUL idénticos a **057a086**.
+**Tarea A:** Constantes de análisis `CreditsAnalysisConstants.CorroboratedCreditsMaxEarlyStartLeadSeconds` / `CorroboratedCreditsMaxLateEndGapSeconds` (**5 s** cada una) sustituyen `ReferenceScoring.Harmful*` en `BlackFrameOnlyCreditsFilter`, `CreditsSegmentMerge`, `OutroEndPolicy`, `SeasonDetectionEngine`. Gate TOTAL+HARMFUL idénticos a **057a086**. **Commit `612135c`.**
+
+**Tarea B (Shippuden S22E23/E26):** `debug-credits` E23 → negro **1034.51–1205.01**, preview capítulo **1174.965**, IS créditos **1150.7–1173.8**. Caída por `BlackFrameOnlyCreditsFilter` (rollo **>70 s** con inicio **>100 s** antes del preview tras cap en preview). E26: IS **1066–1088**, negro **1106+**; duración cap **~69 s** **<75 s** sin chromaprint pass1 fuerte. S22 en bench actual **0/42** outros publicados; pass1 temporada casi sin pares chromaprint con fin ≤**5 s** del preview (**<3** para mediana de cola tipo **~23 s**, r6/r8). Sin prototipo nuevo en ventana — riesgo S14E11 si se relaja sin precálculo de pares.
+
+**Tarea C (S1E32 / OP S28E12):** Falsos positivos de intro tempranos vs OP real (r9/r11). Consenso robusto de inicio o “delayed intro” solo aislado ya regresó recall masivo (**Shippuden/OP** intros) en r11; sin diff de código.
+
+**Tarea D (harmful restantes):** Super S S1E3/E16/E17 — inicio publicado **~19 s** vs IS **~12 s**, fin **~111 s** vs **~106 s** (r15: mediana duración pass1 no acopla inicio temporada). Arcane S1E3 fin recortado; INVENCIBLE S1E7 cold-open; S13E6 combined **736–792** vs IS **755–818**; S2E36 fin largo; Super S S1E1 chromaprint **1325** vs IS **1332** — sin cambio en esta pasada.
