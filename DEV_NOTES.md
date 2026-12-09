@@ -31,7 +31,7 @@ Shared core: `SeasonDetectionEngine` (plugin and `tools/SmartSkip.Cli`).
 - **Credits black frames**: `blackframe amount=0`, threshold 32, full-window binary search for start + end of the black roll; season `_searchStart` hint only. **Combined** with chromaprint when a black roll overlaps the chromaprint start (default lead cap ≤20 s; up to 100 s when sustained black density ≥0.92 in the lead window).
 - **Black-frame-only outros**: plausibility filter (tail position, season median, max 4 min, ≥75 s unless in the last 2% of runtime).
 - **Analysis version**: stored on each `ItemAnalysisRecord`; mismatch with `AnalysisVersion.Current` triggers re-analysis on the next scheduled scan.
-- **Chapters**: Intro Skipper default regexes (configurable); credits end at next chapter or **Preview** chapter (e.g. Vinland `Avance`). Toggle: **Use chapter markers** (default on).
+- **Chapters**: Intro Skipper default regexes (configurable); credits end at the **next embedded chapter boundary** after the credits marker (not a distant Preview chapter found later in the file). Toggle: **Use chapter markers** (default on).
 - **Outro end**: capped at chromaprint/chapter match end (`OutroEndPolicy`); preview chapter only **shortens** the outro; file end only when tail ≤10 s after the capped end. No auto-extend of fingerprint end to runtime except that short tail.
 - **Intro consensus**: `EnforceSeasonIntroConsensus` in plugin config (default **on**). After `RefineIntroSelection`, `TryComputeIntroConsensus` + `ApplyIntroConsensus` run when the season has ≥3 pass-1 intros. Consensus uses a shared start+end cluster when ≥3 episodes align within ±3 s; otherwise **duration-only** (Arcane / Orphan Black–style variable offsets, constant length). Only clear outliers are changed: replace with a fingerprint candidate matching consensus when weak votes; trim end when start matches but end exceeds consensus+5 s; trim when duration > 1.4× consensus. Intros that already match consensus (overlap or duration) are kept. CLI: `analyze … --enforce-intro-consensus`. Ref7 with consensus on: **84/86** intros (≤2 s: **83**), **104/105** credits, harmful **2** (same as consensus off).
 
@@ -109,6 +109,26 @@ CLI re-analyze of `smartskip-reference.json` with `--fingerprint-store D:\Apps\_
 |--|--------|------|---------|------|---------|
 | 7-series harness | 84/86 | 83 | 104/105 | 101 | 2 (Arcane S1E3 outro, INVENCIBLE S1E7 intro per new scorer) |
 
-Unit tests: **45** passing (`dotnet test -c Release` with `D:\Apps\Tools\dotnet10\dotnet.exe`).
+Unit tests: **58** passing (`dotnet test -c Release` with `D:\Apps\Tools\dotnet10\dotnet.exe`).
 
-**Still open:** credits recall (Shippuden, One Piece S28, HotD, Kimetsu), Sailor Moon intro start +2–5 s, INVENCIBLE/El caballero short intros, drive production harmful 34 → 0 after plugin redeploy (not done in this pass).
+### Per-series bench vs 9adade7 / production 12.4.0.2 (2026-12-09)
+
+CLI `--series` runs under `D:\Apps\_ref\bench\iter\fix-*.json`, scored with `score --reference D:\Apps\_ref\smartskip-reference-full.json`. Columns: intro **found/IS** and **≤5 s** start; **harmful** count.
+
+| Series | 12.4.0.2 intro | 9adade7 intro | **fix** intro | 12.4 harmful | 9adade7 harmful | **fix** harmful |
+|--------|----------------|---------------|---------------|--------------|-----------------|-----------------|
+| Demon Slayer (Kimetsu) | 6/6, 6 | 6/6, 6 | **6/6, 6** | 2 | 2 | **0** |
+| One Punch Man | 29/29, 29 | 29/29, 29 | **29/29, 29** | 3 | 2 | **1** |
+| Dragon Ball Daima | 18/19, 18 | 18/19, 18 | **18/19, 18** | 4 | 4 | **1** |
+| One Piece | 212/224, 211 | 194/226, 193 | **205/226, 204** | 2 | 2 | 2 |
+| Naruto Shippuden | 265/284, 264 | 259/284, 259 | **259/284, 259** | 8 | 4 | 4 |
+| Naruto | 205/208, 205 | 204/208, 204 | **204/208, 204** | 2 | 2 | 2 |
+| Sailor Moon | 46/46, 39 | 45/46, 38 | **45/46, 38** | 3 | 3 | 3 |
+| Sailor Moon Super S | 39/39, 37 | 39/39, 37 | **39/39, 37** | 5 | 5 | 5 |
+| La casa del dragón | 25/25, 25 | 25/25, 25 | **25/25, 25** | 2 | 2 | 2 |
+| Arcane | 18/18, 18 | 18/18, 18 | **18/18, 18** | 1 | 1 | 1 |
+| INVENCIBLE | 1/3, 1 | 1/3, 1 | **1/3, 1** | 1 | 1 | 1 |
+
+Ref7 harness (`smartskip-reference.json`, full re-analyze): **84/86** intros (≤5 s **83**), **104/105** credits (≤5 s start **101**), harmful **2** — unchanged vs 9adade7 target.
+
+**Still open:** intro consensus still drops some long-anime intros vs 12.4.0.2 (One Piece −7 vs prod, Shippuden −6); Sailor Moon / Super S intro end overshoot; Shippuden S13E6/S22 outros, La casa S1E8/S2E2 outros, Naruto S2E22/S2E36, INVENCIBLE S1E7, One Piece S28E12–13, OPM S2E8, remaining Daima outros; black-frame-only long outros; full-library merge re-score.

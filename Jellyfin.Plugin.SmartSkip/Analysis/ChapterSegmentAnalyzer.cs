@@ -106,8 +106,7 @@ public sealed class ChapterSegmentAnalyzer
         }
 
         var start = matches[0].Start;
-        var previewStart = FindFirstChapterStart(chapters, durationSeconds, ChapterSegmentMode.Preview, start + 1, options);
-        var end = previewStart ?? EndOfChapterAt(chapters, durationSeconds, start);
+        var end = EndOfChapterAt(chapters, durationSeconds, start);
         var minimumDuration = end >= durationSeconds - 0.05
             ? Math.Min(options.MinimumCreditsDuration, TailCreditsChapterMinimumSeconds)
             : options.MinimumCreditsDuration;

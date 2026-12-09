@@ -47,6 +47,13 @@ public static class OutroEndPolicy
         TimeRangeSeconds? chapterCredits,
         TimeRangeSeconds combinedBeforeClamp)
     {
+        if (chromaprintCredits.Valid && chapterCredits is { Valid: true })
+        {
+            return chapterCredits.End > chromaprintCredits.End + ReferenceScoring.HarmfulLateEndSeconds
+                ? chromaprintCredits.End
+                : Math.Max(chromaprintCredits.End, Math.Min(chapterCredits.End, chromaprintCredits.End + TailExtensionCapSeconds));
+        }
+
         if (chapterCredits is { Valid: true })
         {
             return chapterCredits.End;

@@ -48,7 +48,12 @@ public static class CreditsSegmentMerge
             start = Math.Max(blackFrame.Start, chromaprint.Start - maxLead);
         }
 
-        var end = Math.Max(chromaprint.End, blackFrame.End);
+        var end = Math.Max(chromaprint.End, Math.Min(blackFrame.End, chromaprint.End + OutroEndPolicy.TailExtensionCapSeconds));
+        if (start >= chromaprint.Start - 0.05)
+        {
+            start = Math.Max(start, chromaprint.Start - ReferenceScoring.HarmfulEarlyStartSeconds);
+        }
+
         return new TimeRangeSeconds(start, end);
     }
 
