@@ -60,6 +60,7 @@ Uses `D:\Apps\Tools\dotnet10\dotnet.exe` (net10), `D:\Jellyfin\Server\ffmpeg.exe
 - Position: `video.currentTime`, sanity-checked against extrapolated session `PositionTicks` (20 s threshold).
 - Seek / next: `POST /Sessions/{sessionId}/Playing/Seek` and `NextTrack`; fallback `video.currentTime` / `.btnNextTrack`.
 - Pure helpers exposed as `window.SmartSkip._test` for tests.
+- **Localization (12.4.0.5+)**: OSD label built like Jellyfin’s media-segment skip (`MediaSegmentSkipPrompt` + `MediaSegmentType.Intro|Outro` via `window.Globalize.translate` when loaded). Toasts use embedded strings. Locale order: `Globalize.getCurrentLocale()`, `ApiClient.getCurrentUser().Configuration.DisplayLanguage`, `localStorage` `jellyfin_settings` / `userSettings` / `language`, `document.documentElement` `data-culture` or `lang`, `navigator.language`, then `en-us`. Embedded fallbacks: en, es (+ es-ES / es-419 / es-MX), ca, gl, eu, pt-BR, pt-PT, fr, de, it, nl, pl, sv, nb, da, fi, cs, ru, ja, zh-CN/TW, ko. Config page labels remain English.
 
 ## Tests
 

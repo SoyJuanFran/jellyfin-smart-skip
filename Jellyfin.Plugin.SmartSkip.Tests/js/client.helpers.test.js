@@ -8,12 +8,22 @@ const vm = require('vm');
 
 const scriptPath = path.join(__dirname, '..', '..', 'Jellyfin.Plugin.SmartSkip', 'Web', 'client.js');
 const code = fs.readFileSync(scriptPath, 'utf8');
+const storage = {};
 const sandbox = {
     window: {
         addEventListener: function () {},
         SmartSkip: {}
     },
-    document: { body: { appendChild: function () {} }, querySelector: function () { return null; } },
+    document: {
+        body: { appendChild: function () {} },
+        querySelector: function () { return null; },
+        documentElement: { getAttribute: function () { return null; }, lang: '' }
+    },
+    navigator: { language: 'en-US' },
+    localStorage: {
+        getItem: function (k) { return storage[k] || null; },
+        setItem: function (k, v) { storage[k] = String(v); }
+    },
     setInterval: function () {},
     Date: Date
 };
@@ -74,4 +84,48 @@ test('formatKeyForLabel', () => {
     assert.strictEqual(helpers.formatKeyForLabel('Space'), 'Space');
     assert.strictEqual(helpers.formatKeyForLabel('s'), 'S');
     assert.strictEqual(helpers.formatKeyForLabel('ArrowLeft'), 'ArrowLeft');
+});
+
+test('localeFallbackChain resolves regional tags', () => {
+    const chain = helpers.localeFallbackChain('es-ES');
+    assert.ok(chain.indexOf('es-es') >= 0);
+    assert.ok(chain.indexOf('es') >= 0);
+    assert.ok(chain.indexOf('en-us') >= 0);
+});
+
+test('embedded Spanish skip button without Jellyfin globalize', () => {
+    sandbox.document.documentElement.lang = 'es';
+    const label = helpers.skipSegmentButtonLabel(true, ' (S)', 'es-es');
+    assert.strictEqual(label, 'Saltar introducción (S)');
+    assert.strictEqual(helpers.skippedSegmentToast(false, 'es-es'), 'Créditos saltados');
+});
+
+test('resolveUserLocale prefers Globalize then storage', () => {
+    sandbox.window.Globalize = {
+        getCurrentLocale: function () { return 'fr-fr'; },
+        translate: function () { return null; }
+    };
+    assert.strictEqual(helpers.resolveUserLocale(), 'fr-fr');
+    delete sandbox.window.Globalize;
+    storage.jellyfin_settings = JSON.stringify({ language: 'de' });
+    assert.strictEqual(helpers.resolveUserLocale(), 'de');
+    delete storage.jellyfin_settings;
+    sandbox.document.documentElement.lang = 'ca-es';
+    assert.strictEqual(helpers.resolveUserLocale(), 'ca-es');
+});
+
+test('skip button uses Jellyfin MediaSegment strings when Globalize works', () => {
+    sandbox.window.Globalize = {
+        translate: function (key, arg) {
+            if (key === 'MediaSegmentType.Intro') {
+                return 'Introducción';
+            }
+            if (key === 'MediaSegmentSkipPrompt') {
+                return 'Saltar ' + arg;
+            }
+            return key;
+        }
+    };
+    assert.strictEqual(helpers.skipSegmentButtonLabel(true, ' (S)', 'es-es'), 'Saltar Introducción (S)');
+    delete sandbox.window.Globalize;
 });

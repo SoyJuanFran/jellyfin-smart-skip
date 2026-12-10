@@ -1,9 +1,9 @@
 <Project>
   <PropertyGroup>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
-    <Version>12.4.0.4</Version>
-    <AssemblyVersion>12.4.0.4</AssemblyVersion>
-    <FileVersion>12.4.0.4</FileVersion>
+    <Version>12.4.0.5</Version>
+    <AssemblyVersion>12.4.0.5</AssemblyVersion>
+    <FileVersion>12.4.0.5</FileVersion>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <Nullable>enable</Nullable>

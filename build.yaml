@@ -1,6 +1,6 @@
 name: "Smart Skip"
 guid: "94369ba4-d89e-4b19-b90d-6e06a79775ac"
-version: "12.4.0.4"
+version: "12.4.0.5"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 owner: "SoyJuanFran"

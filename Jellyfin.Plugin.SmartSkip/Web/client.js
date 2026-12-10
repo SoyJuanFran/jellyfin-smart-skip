@@ -34,6 +34,360 @@
         return window.ApiClient;
     }
 
+    var embeddedLocaleStrings = {
+        'en-us': {
+            skipPrompt: 'Skip {0}',
+            intro: 'Intro',
+            outro: 'Outro',
+            skippedIntro: 'Skipped intro',
+            skippedOutro: 'Skipped credits'
+        },
+        es: {
+            skipPrompt: 'Saltar {0}',
+            intro: 'introducción',
+            outro: 'créditos',
+            skippedIntro: 'Intro saltada',
+            skippedOutro: 'Créditos saltados'
+        },
+        'es-419': {
+            skipPrompt: 'Omitir {0}',
+            intro: 'intro',
+            outro: 'créditos',
+            skippedIntro: 'Intro omitida',
+            skippedOutro: 'Créditos omitidos'
+        },
+        ca: {
+            skipPrompt: 'Omet {0}',
+            intro: 'introducció',
+            outro: 'crèdits',
+            skippedIntro: 'Intro omessa',
+            skippedOutro: 'Crèdits omesos'
+        },
+        gl: {
+            skipPrompt: 'Saltar {0}',
+            intro: 'introdución',
+            outro: 'créditos',
+            skippedIntro: 'Intro saltada',
+            skippedOutro: 'Créditos saltados'
+        },
+        eu: {
+            skipPrompt: 'Saltatu {0}',
+            intro: 'sarrera',
+            outro: 'kredituak',
+            skippedIntro: 'Sarrera saltatua',
+            skippedOutro: 'Kredituak saltatuak'
+        },
+        'pt-br': {
+            skipPrompt: 'Pular {0}',
+            intro: 'introdução',
+            outro: 'créditos',
+            skippedIntro: 'Intro pulada',
+            skippedOutro: 'Créditos pulados'
+        },
+        'pt-pt': {
+            skipPrompt: 'Saltar {0}',
+            intro: 'introdução',
+            outro: 'créditos',
+            skippedIntro: 'Intro saltada',
+            skippedOutro: 'Créditos saltados'
+        },
+        fr: {
+            skipPrompt: 'Passer {0}',
+            intro: 'intro',
+            outro: 'générique',
+            skippedIntro: 'Intro passée',
+            skippedOutro: 'Générique passé'
+        },
+        de: {
+            skipPrompt: '{0} überspringen',
+            intro: 'Intro',
+            outro: 'Abspann',
+            skippedIntro: 'Intro übersprungen',
+            skippedOutro: 'Abspann übersprungen'
+        },
+        it: {
+            skipPrompt: 'Salta {0}',
+            intro: 'intro',
+            outro: 'titoli di coda',
+            skippedIntro: 'Intro saltata',
+            skippedOutro: 'Titoli saltati'
+        },
+        nl: {
+            skipPrompt: 'Sla {0} over',
+            intro: 'intro',
+            outro: 'aftiteling',
+            skippedIntro: 'Intro overgeslagen',
+            skippedOutro: 'Aftiteling overgeslagen'
+        },
+        pl: {
+            skipPrompt: 'Pomiń {0}',
+            intro: 'intro',
+            outro: 'napisy końcowe',
+            skippedIntro: 'Intro pominięte',
+            skippedOutro: 'Napisy pominięte'
+        },
+        sv: {
+            skipPrompt: 'Hoppa över {0}',
+            intro: 'intro',
+            outro: 'credits',
+            skippedIntro: 'Intro överhoppad',
+            skippedOutro: 'Credits överhoppade'
+        },
+        nb: {
+            skipPrompt: 'Hopp over {0}',
+            intro: 'intro',
+            outro: 'credits',
+            skippedIntro: 'Intro hoppet over',
+            skippedOutro: 'Credits hoppet over'
+        },
+        da: {
+            skipPrompt: 'Spring {0} over',
+            intro: 'intro',
+            outro: 'credits',
+            skippedIntro: 'Intro sprunget over',
+            skippedOutro: 'Credits sprunget over'
+        },
+        fi: {
+            skipPrompt: 'Ohita {0}',
+            intro: 'intro',
+            outro: 'loppu',
+            skippedIntro: 'Intro ohitettu',
+            skippedOutro: 'Loppu ohitettu'
+        },
+        cs: {
+            skipPrompt: 'Přeskočit {0}',
+            intro: 'intro',
+            outro: 'závěrečná',
+            skippedIntro: 'Intro přeskočeno',
+            skippedOutro: 'Závěrečná přeskočena'
+        },
+        ru: {
+            skipPrompt: 'Пропустить {0}',
+            intro: 'интро',
+            outro: 'титры',
+            skippedIntro: 'Интро пропущено',
+            skippedOutro: 'Титры пропущены'
+        },
+        ja: {
+            skipPrompt: '{0}をスキップ',
+            intro: 'イントロ',
+            outro: 'エンディング',
+            skippedIntro: 'イントロをスキップ',
+            skippedOutro: 'エンディングをスキップ'
+        },
+        'zh-cn': {
+            skipPrompt: '跳过{0}',
+            intro: '片头',
+            outro: '片尾',
+            skippedIntro: '已跳过片头',
+            skippedOutro: '已跳过片尾'
+        },
+        'zh-tw': {
+            skipPrompt: '略過{0}',
+            intro: '片頭',
+            outro: '片尾',
+            skippedIntro: '已略過片頭',
+            skippedOutro: '已略過片尾'
+        },
+        ko: {
+            skipPrompt: '{0} 건너뛰기',
+            intro: '인트로',
+            outro: '엔딩',
+            skippedIntro: '인트로 건너뜀',
+            skippedOutro: '엔딩 건너뜀'
+        }
+    };
+    embeddedLocaleStrings.en = embeddedLocaleStrings['en-us'];
+    embeddedLocaleStrings['es-mx'] = embeddedLocaleStrings['es-419'];
+    embeddedLocaleStrings['es-es'] = embeddedLocaleStrings.es;
+
+    function normalizeLocaleTag(tag) {
+        if (!tag) {
+            return null;
+        }
+        var s = String(tag).trim().toLowerCase().replace(/_/g, '-');
+        if (!s || s === 'auto') {
+            return null;
+        }
+        return s;
+    }
+
+    function localeFallbackChain(tag) {
+        var norm = normalizeLocaleTag(tag) || 'en-us';
+        var chain = [];
+        function pushUnique(v) {
+            if (v && chain.indexOf(v) < 0) {
+                chain.push(v);
+            }
+        }
+        pushUnique(norm);
+        var parts = norm.split('-');
+        if (parts.length > 1) {
+            pushUnique(parts[0]);
+            if (parts[0] === 'zh') {
+                pushUnique('zh-' + parts[1]);
+            }
+        }
+        pushUnique('en-us');
+        pushUnique('en');
+        return chain;
+    }
+
+    function tryParseJson(raw) {
+        if (!raw) {
+            return null;
+        }
+        try {
+            return JSON.parse(raw);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function languageFromSettingsObject(o) {
+        if (!o || typeof o !== 'object') {
+            return null;
+        }
+        if (o.language) {
+            return o.language;
+        }
+        if (o.Language) {
+            return o.Language;
+        }
+        if (o.displayLanguage) {
+            return o.displayLanguage;
+        }
+        if (o.DisplayLanguage) {
+            return o.DisplayLanguage;
+        }
+        return null;
+    }
+
+    function resolveUserLocale() {
+        var g = window.Globalize;
+        if (g && typeof g.getCurrentLocale === 'function') {
+            var gloc = normalizeLocaleTag(g.getCurrentLocale());
+            if (gloc) {
+                return gloc;
+            }
+        }
+        var client = api();
+        if (client && typeof client.getCurrentUser === 'function') {
+            var user = client.getCurrentUser();
+            if (user) {
+                var cfg = user.Configuration || user.configuration;
+                var fromUser = cfg && (cfg.DisplayLanguage || cfg.displayLanguage);
+                var normUser = normalizeLocaleTag(fromUser);
+                if (normUser) {
+                    return normUser;
+                }
+            }
+        }
+        var storage = typeof localStorage !== 'undefined' ? localStorage : null;
+        if (storage && typeof storage.getItem === 'function') {
+            var fromStore = languageFromSettingsObject(tryParseJson(storage.getItem('jellyfin_settings')));
+            if (!fromStore) {
+                fromStore = languageFromSettingsObject(tryParseJson(storage.getItem('userSettings')));
+            }
+            if (!fromStore) {
+                fromStore = storage.getItem('language');
+            }
+            var normStore = normalizeLocaleTag(fromStore);
+            if (normStore) {
+                return normStore;
+            }
+        }
+        if (document.documentElement) {
+            var dataCulture = document.documentElement.getAttribute('data-culture');
+            var normDoc = normalizeLocaleTag(dataCulture || document.documentElement.lang);
+            if (normDoc) {
+                return normDoc;
+            }
+        }
+        if (typeof navigator !== 'undefined' && navigator.language) {
+            var normNav = normalizeLocaleTag(navigator.language);
+            if (normNav) {
+                return normNav;
+            }
+        }
+        return 'en-us';
+    }
+
+    function embeddedStringsForLocale(locale) {
+        var chain = localeFallbackChain(locale);
+        for (var i = 0; i < chain.length; i++) {
+            var pack = embeddedLocaleStrings[chain[i]];
+            if (pack) {
+                return pack;
+            }
+        }
+        return embeddedLocaleStrings['en-us'];
+    }
+
+    function formatPlaceholder(template, value) {
+        return String(template).split('{0}').join(String(value));
+    }
+
+    function jellyfinTranslate(key) {
+        var g = window.Globalize;
+        if (!g || typeof g.translate !== 'function') {
+            return null;
+        }
+        try {
+            var args = Array.prototype.slice.call(arguments);
+            var result = g.translate.apply(g, args);
+            if (result == null || result === '') {
+                return null;
+            }
+            if (result === key) {
+                return null;
+            }
+            if (String(result).indexOf('{0}') >= 0 && args.length > 1) {
+                return null;
+            }
+            return result;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function dictionarySegmentName(isIntro, locale) {
+        var pack = embeddedStringsForLocale(locale);
+        return isIntro ? pack.intro : pack.outro;
+    }
+
+    function localizedSegmentTypeName(isIntro, locale) {
+        var mediaKey = isIntro ? 'MediaSegmentType.Intro' : 'MediaSegmentType.Outro';
+        var fromJf = jellyfinTranslate(mediaKey);
+        if (fromJf) {
+            return fromJf;
+        }
+        return dictionarySegmentName(isIntro, locale);
+    }
+
+    function localizedSkipPrompt(segmentName, locale) {
+        var fromJf = jellyfinTranslate('MediaSegmentSkipPrompt', segmentName);
+        if (fromJf) {
+            return fromJf;
+        }
+        var pack = embeddedStringsForLocale(locale);
+        return formatPlaceholder(pack.skipPrompt, segmentName);
+    }
+
+    function skipSegmentButtonLabel(isIntro, keyHint, localeOverride) {
+        var locale = localeOverride || resolveUserLocale();
+        var segmentName = localizedSegmentTypeName(isIntro, locale);
+        var label = localizedSkipPrompt(segmentName, locale);
+        var hint = keyHint != null ? keyHint : '';
+        return label + hint;
+    }
+
+    function skippedSegmentToast(isIntro, localeOverride) {
+        var locale = localeOverride || resolveUserLocale();
+        var pack = embeddedStringsForLocale(locale);
+        return isIntro ? pack.skippedIntro : pack.skippedOutro;
+    }
+
     var testHelpers = {
         normalizeItemId: normalizeItemId,
         parseItemIdFromVideoSrc: parseItemIdFromVideoSrc,
@@ -46,7 +400,14 @@
         playbackPositionOffset: playbackPositionOffset,
         resolvePositionSeconds: resolvePositionSeconds,
         isTextLikeInput: isTextLikeInput,
-        isTextInputActive: isTextInputActive
+        isTextInputActive: isTextInputActive,
+        normalizeLocaleTag: normalizeLocaleTag,
+        localeFallbackChain: localeFallbackChain,
+        resolveUserLocale: resolveUserLocale,
+        embeddedStringsForLocale: embeddedStringsForLocale,
+        skipSegmentButtonLabel: skipSegmentButtonLabel,
+        skippedSegmentToast: skippedSegmentToast,
+        localizedSegmentTypeName: localizedSegmentTypeName
     };
     window.SmartSkip = window.SmartSkip || {};
     window.SmartSkip._test = testHelpers;
@@ -475,12 +836,18 @@
         var btn = ensureOsdButton();
         var keyHint = ' (' + formatKeyForLabel(config.skipKey) + ')';
         if (intro) {
-            btn.textContent = 'Skip Intro' + keyHint;
+            var introLabel = skipSegmentButtonLabel(true, keyHint);
+            btn.textContent = introLabel;
+            btn.setAttribute('aria-label', skipSegmentButtonLabel(true, ''));
+            btn.title = introLabel;
             btn.style.display = '';
             return;
         }
         if (outro) {
-            btn.textContent = 'Skip Credits' + keyHint;
+            var outroLabel = skipSegmentButtonLabel(false, keyHint);
+            btn.textContent = outroLabel;
+            btn.setAttribute('aria-label', skipSegmentButtonLabel(false, ''));
+            btn.title = outroLabel;
             btn.style.display = '';
             return;
         }
@@ -491,7 +858,7 @@
         var runtime = runtimeSeconds(video);
         if (intro) {
             seekToTicks(intro.end * TicksPerSecond);
-            toast('Skipped intro');
+            toast(skippedSegmentToast(true));
             return;
         }
         if (outro) {
@@ -500,7 +867,7 @@
             } else {
                 seekToTicks(outro.end * TicksPerSecond);
             }
-            toast('Skipped credits');
+            toast(skippedSegmentToast(false));
         }
     }
 
@@ -603,7 +970,7 @@
                     st.intro = true;
                     st.introEnd = intro.end;
                     seekToTicks(intro.end * TicksPerSecond);
-                    toast('Skipped intro');
+                    toast(skippedSegmentToast(true));
                 }
             }
         }
@@ -622,7 +989,7 @@
                     } else {
                         seekToTicks(outro.end * TicksPerSecond);
                     }
-                    toast('Skipped credits');
+                    toast(skippedSegmentToast(false));
                 }
             }
         }
